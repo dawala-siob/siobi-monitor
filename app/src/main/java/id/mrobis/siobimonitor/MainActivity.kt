@@ -426,7 +426,7 @@ class MainActivity : ComponentActivity() {
             AlertDialog(
                 onDismissRequest = { showUpdateDialog = false },
                 icon = {
-                    Icon(painterResource(R.drawable.ic_download), contentDescription = null,
+                    Icon(painterResource(R.drawable.ic_update), contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary)
                 },
                 title = { Text("Pembaruan tersedia") },
