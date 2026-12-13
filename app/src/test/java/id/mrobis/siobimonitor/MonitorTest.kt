@@ -74,9 +74,9 @@ class MonitorTest {
     }
 
     @Test
-    fun seedHasSixServers() {
-        assertEquals(6, SeedData.metrics().size)
-        assertEquals(6, Servers.all.size)
+    fun noBundledServers() {
+        assertEquals(0, SeedData.metrics().size)
+        assertEquals(0, Servers.all.size)
         assertTrue(Servers.all.none { it.name.contains("Tencent", ignoreCase = true) })
     }
 
