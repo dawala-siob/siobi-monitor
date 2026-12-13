@@ -251,7 +251,10 @@ class MainActivity : ComponentActivity() {
                     if (remaining == 0) {
                         val snapshot = HashMap(collected)
                         mainHandler.post {
-                            results = snapshot
+                            // Data realtime menang atas SSH gagal
+                            // (mode tanpa Tailscale di HP).
+                            results = snapshot + LiveState.metrics
+                                .filterValues { it.online }
                             refreshing = false
                             lastUpdatedMs = System.currentTimeMillis()
                             recordHistory(snapshot)
