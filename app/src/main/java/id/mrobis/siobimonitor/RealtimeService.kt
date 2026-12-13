@@ -9,7 +9,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -31,6 +33,8 @@ class RealtimeService : Service() {
     private val downServices = mutableSetOf<String>()
     private val thresholdCount = mutableMapOf<String, Int>()
     private val thresholdAlerted = mutableSetOf<String>()
+    private val offlineAlerted = mutableSetOf<String>()
+    private val handler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -59,7 +63,13 @@ class RealtimeService : Service() {
                     LiveState.extras = LiveState.extras + (id to extra)
                     if (id in LiveState.offlineIds) {
                         LiveState.offlineIds = LiveState.offlineIds - id
-                        alert(id, "Server $id pulih", "Agent kembali mengirim data.")
+                        // Pulih hanya dinotifikasi bila offline-nya sempat
+                        // dialarmkan; putus singkat (deploy/restart) senyap.
+                        if (id in offlineAlerted) {
+                            offlineAlerted -= id
+                            alert(id, "Server $id pulih",
+                                "Agent kembali mengirim data.")
+                        }
                     }
                     extra.services.forEach { (name, active) ->
                         val key = "$id/$name"
@@ -89,15 +99,24 @@ class RealtimeService : Service() {
                 onOffline = { id ->
                     if (id !in LiveState.offlineIds) {
                         LiveState.offlineIds = LiveState.offlineIds + id
-                        if (LiveState.offlineIds.size >= 3) {
-                            alert("group-offline",
-                                "${LiveState.offlineIds.size} server tidak terjangkau",
-                                "Kemungkinan koneksi atau Tailscale putus, " +
-                                    "bukan semua server mati.")
-                        } else {
-                            alert(id, "Server $id OFFLINE",
-                                "Heartbeat agent terlewat. Periksa daya dan jaringannya.")
-                        }
+                        // Tunggu 90 detik: putus singkat karena restart
+                        // agent/backend tidak perlu membangunkan Bos.
+                        handler.postDelayed({
+                            if (id in LiveState.offlineIds &&
+                                id !in offlineAlerted) {
+                                offlineAlerted += id
+                                if (LiveState.offlineIds.size >= 3) {
+                                    alert("group-offline",
+                                        "${LiveState.offlineIds.size} server tidak terjangkau",
+                                        "Kemungkinan koneksi putus, " +
+                                            "bukan semua server mati.")
+                                } else {
+                                    alert(id, "Server $id OFFLINE",
+                                        "Heartbeat agent terlewat >90 detik. " +
+                                            "Periksa daya dan jaringannya.")
+                                }
+                            }
+                        }, 90_000)
                     }
                     LiveState.extras = LiveState.extras - id
                     updateStatus()
