@@ -159,6 +159,17 @@ class RealtimeService : Service() {
         }
         val manager = getSystemService(NotificationManager::class.java)
         manager.notify(NOTIF_STATUS, statusNotification(text))
+        val offline = LiveState.offlineIds
+        getSharedPreferences("widget", MODE_PRIVATE).edit()
+            .putString("body",
+                if (offline.isEmpty()) "● $live server LIVE · semua sehat"
+                else "● $live LIVE · ${offline.size} offline: " +
+                    offline.joinToString(", "))
+            .putString("time", "Sinkron " +
+                java.text.SimpleDateFormat("HH:mm", java.util.Locale("id"))
+                    .format(java.util.Date()))
+            .apply()
+        StatusWidget.refresh(this)
     }
 
     private fun statusNotification(text: String): Notification {

@@ -76,12 +76,17 @@ func main() {
 	h.loadHistory()
 	loadChecks()
 	go checkLoop()
+	loadDeadmen()
+	go deadmanLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/push", handlePush)
 	mux.HandleFunc("/api/state", handleState)
 	mux.HandleFunc("/api/report", handleReport)
 	mux.HandleFunc("/api/checks", handleChecks)
+	mux.HandleFunc("/api/audit", handleAudit)
+	mux.HandleFunc("/api/heartbeat", handleHeartbeat)
+	mux.HandleFunc("/api/deadmen", handleDeadmen)
 	mux.HandleFunc("/api/pair", handlePair)
 	mux.HandleFunc("/api/pair/", handlePairStatus)
 	mux.HandleFunc("/ws", handleWS)
@@ -860,4 +865,150 @@ func checkCloaking(url string) (bool, string) {
 	cloaked := containsJudol(title) || containsJudol(ogTitle) ||
 		containsJudol(ogDesc)
 	return cloaked, preview
+}
+
+// --- Audit trail aksi kontrol dari aplikasi ---
+
+type auditEntry struct {
+	Ts      int64  `json:"ts"`
+	Device  string `json:"device"`
+	Server  string `json:"server"`
+	Action  string `json:"action"`
+	Target  string `json:"target"`
+	Success bool   `json:"success"`
+}
+
+var auditMu sync.Mutex
+
+func handleAudit(w http.ResponseWriter, r *http.Request) {
+	if !clientAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	path := filepath.Join(dataDir, "audit.jsonl")
+	switch r.Method {
+	case http.MethodPost:
+		var e auditEntry
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).
+			Decode(&e); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		e.Ts = time.Now().Unix()
+		raw, _ := json.Marshal(e)
+		auditMu.Lock()
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY,
+			0o600)
+		if err == nil {
+			f.Write(append(raw, '\n'))
+			f.Close()
+		}
+		auditMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodGet:
+		raw, _ := os.ReadFile(path)
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		entries := []auditEntry{}
+		for i := len(lines) - 1; i >= 0 && len(entries) < 50; i-- {
+			var e auditEntry
+			if json.Unmarshal([]byte(lines[i]), &e) == nil {
+				entries = append(entries, e)
+			}
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{
+			"entries": entries})
+	default:
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+	}
+}
+
+// --- Dead man's switch: tugas berkala (backup) wajib melapor ---
+
+type deadman struct {
+	Name     string `json:"name"`
+	LastSeen int64  `json:"lastSeen"`
+	Alerted  bool   `json:"alerted"`
+}
+
+var (
+	deadmanMu sync.Mutex
+	deadmen   = map[string]*deadman{}
+)
+
+func deadmanPath() string { return filepath.Join(dataDir, "deadman.json") }
+
+func loadDeadmen() {
+	raw, err := os.ReadFile(deadmanPath())
+	if err != nil {
+		return
+	}
+	deadmanMu.Lock()
+	json.Unmarshal(raw, &deadmen)
+	deadmanMu.Unlock()
+}
+
+func saveDeadmenLocked() {
+	raw, _ := json.Marshal(deadmen)
+	os.WriteFile(deadmanPath(), raw, 0o600)
+}
+
+func handleHeartbeat(w http.ResponseWriter, r *http.Request) {
+	if subtle.ConstantTimeCompare(
+		[]byte(r.Header.Get("Authorization")),
+		[]byte("Bearer "+agentToken)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	name := r.URL.Query().Get("name")
+	if name == "" || len(name) > 64 {
+		http.Error(w, "name wajib", http.StatusBadRequest)
+		return
+	}
+	deadmanMu.Lock()
+	d, ok := deadmen[name]
+	if !ok {
+		d = &deadman{Name: name}
+		deadmen[name] = d
+	}
+	wasAlerted := d.Alerted
+	d.LastSeen = time.Now().Unix()
+	d.Alerted = false
+	saveDeadmenLocked()
+	deadmanMu.Unlock()
+	if wasAlerted {
+		h.broadcast(map[string]interface{}{"type": "deadman",
+			"name": name, "ok": true})
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func handleDeadmen(w http.ResponseWriter, r *http.Request) {
+	if !clientAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	deadmanMu.Lock()
+	list := make([]*deadman, 0, len(deadmen))
+	for _, d := range deadmen {
+		list = append(list, d)
+	}
+	deadmanMu.Unlock()
+	json.NewEncoder(w).Encode(map[string]interface{}{"deadmen": list})
+}
+
+func deadmanLoop() {
+	for {
+		time.Sleep(10 * time.Minute)
+		now := time.Now().Unix()
+		deadmanMu.Lock()
+		for _, d := range deadmen {
+			if !d.Alerted && now-d.LastSeen > 25*3600 {
+				d.Alerted = true
+				saveDeadmenLocked()
+				h.broadcast(map[string]interface{}{"type": "deadman",
+					"name": d.Name, "ok": false})
+			}
+		}
+		deadmanMu.Unlock()
+	}
 }

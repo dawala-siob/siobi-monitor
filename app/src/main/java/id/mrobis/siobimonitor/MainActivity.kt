@@ -18,6 +18,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -934,6 +936,8 @@ class MainActivity : ComponentActivity() {
             actionOutput = "Menjalankan…"
             Thread {
                 val out = SshClient.action(this, server, kind, service)
+                sendAudit(server.name, kind, service,
+                    !out.startsWith("Gagal"))
                 mainHandler.post { actionOutput = out }
             }.start()
         }
@@ -2254,6 +2258,70 @@ class MainActivity : ComponentActivity() {
         val avgRam: Double, val maxRam: Double
     )
 
+    private fun sendAudit(
+        server: String, action: String, target: String, success: Boolean
+    ) {
+        val token = realtimeToken() ?: return
+        if (backendUrl.isBlank()) return
+        try {
+            val conn = (java.net.URL("$backendUrl/api/audit?token=$token")
+                .openConnection() as java.net.HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 8000
+                setRequestProperty("Content-Type", "application/json")
+            }
+            val body = org.json.JSONObject()
+                .put("device", android.os.Build.MODEL ?: "HP")
+                .put("server", server).put("action", action)
+                .put("target", target).put("success", success)
+            conn.outputStream.write(body.toString().toByteArray())
+            conn.inputStream?.readBytes()
+        } catch (e: Exception) {
+        }
+    }
+
+    private var auditLines by mutableStateOf<List<String>>(emptyList())
+    private var deadmanLines by mutableStateOf<List<String>>(emptyList())
+
+    private fun fetchAuditAndDeadmen() {
+        val token = realtimeToken() ?: return
+        if (backendUrl.isBlank()) return
+        Thread {
+            try {
+                fun get(path: String) = org.json.JSONObject(
+                    (java.net.URL("$backendUrl$path?token=$token")
+                        .openConnection() as java.net.HttpURLConnection)
+                        .apply { connectTimeout = 8000 }
+                        .inputStream.bufferedReader().readText())
+                val fmt = java.text.SimpleDateFormat(
+                    "dd MMM HH:mm", java.util.Locale("id"))
+                val entries = get("/api/audit").getJSONArray("entries")
+                val audit = (0 until entries.length()).map { i ->
+                    val e = entries.getJSONObject(i)
+                    fmt.format(java.util.Date(e.optLong("ts") * 1000)) +
+                        " · ${e.optString("action")} ${e.optString("target")}" +
+                        " di ${e.optString("server")}" +
+                        if (e.optBoolean("success")) " ✓" else " ✗"
+                }
+                val dead = get("/api/deadmen").getJSONArray("deadmen")
+                val now = System.currentTimeMillis() / 1000
+                val deadLines = (0 until dead.length()).map { i ->
+                    val d = dead.getJSONObject(i)
+                    val hours = (now - d.optLong("lastSeen")) / 3600
+                    "${d.optString("name")} · laporan terakhir " +
+                        if (hours < 1) "baru saja" else "$hours jam lalu" +
+                        if (hours > 25) " — TERLAMBAT" else ""
+                }
+                mainHandler.post {
+                    auditLines = audit
+                    deadmanLines = deadLines
+                }
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
     private fun fetchReport() {
         val token = getSharedPreferences("realtime", Context.MODE_PRIVATE)
             .getString("token", null) ?: return
@@ -2291,7 +2359,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ReportScreen() {
-        LaunchedEffect(Unit) { fetchReport(); fetchChecks() }
+        LaunchedEffect(Unit) { fetchReport(); fetchChecks(); fetchAuditAndDeadmen() }
         val scheme = MaterialTheme.colorScheme
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
@@ -2338,6 +2406,29 @@ class MainActivity : ComponentActivity() {
                         body = "Hubungkan realtime di Pengaturan agar backend " +
                             "mengumpulkan riwayat 24 jam.",
                         actionLabel = null)
+                }
+            }
+            if (deadmanLines.isNotEmpty()) {
+                item {
+                    Text("Backup / tugas berkala",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                items(deadmanLines, key = { "dm-" + it }) { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium,
+                        color = if ("TERLAMBAT" in line) scheme.error
+                            else scheme.onSurface)
+                }
+            }
+            if (auditLines.isNotEmpty()) {
+                item {
+                    Text("Riwayat aksi",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                items(auditLines.take(10), key = { "au-" + it }) { line ->
+                    Text(line, style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant)
                 }
             }
             val secured = liveExtras.entries
@@ -2494,7 +2585,35 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(6.dp))
                                 val cpuColor = scheme.primary
                                 val ramColor = scheme.tertiary
-                                Canvas(Modifier.fillMaxWidth().height(80.dp)) {
+                                var scrub by remember { mutableStateOf<Int?>(null) }
+                                scrub?.let { idx ->
+                                    val cpu = live.historyCpu
+                                        .getOrNull(idx) ?: 0.0
+                                    val ram = live.historyRam
+                                        .getOrNull(idx) ?: 0.0
+                                    Text(String.format(Locale.US,
+                                        "Titik %d/%d · CPU %.0f%% · RAM %.0f%%",
+                                        idx + 1, live.historyCpu.size,
+                                        cpu, ram),
+                                        style = MaterialTheme.typography
+                                            .labelMedium,
+                                        color = scheme.primary)
+                                }
+                                Canvas(
+                                    Modifier.fillMaxWidth().height(80.dp)
+                                        .pointerInput(live.historyCpu.size) {
+                                            detectDragGestures(
+                                                onDragEnd = { scrub = null },
+                                                onDragCancel = { scrub = null }
+                                            ) { change, _ ->
+                                                val fraction = (change.position.x /
+                                                    size.width).coerceIn(0f, 1f)
+                                                scrub = (fraction *
+                                                    (live.historyCpu.size - 1))
+                                                    .roundToInt()
+                                            }
+                                        }
+                                ) {
                                     fun line(values: List<Double>, color: Color) {
                                         if (values.size < 2) return
                                         val stepX = size.width / (values.size - 1)
@@ -2508,6 +2627,17 @@ class MainActivity : ComponentActivity() {
                                                     strokeWidth = 3f)
                                             }
                                             prev = point
+                                        }
+                                    }
+                                    listOf(0.8f, 0.9f).forEach { level ->
+                                        val y = size.height * (1f - level)
+                                        var x = 0f
+                                        while (x < size.width) {
+                                            drawLine(ramColor.copy(alpha = 0.35f),
+                                                Offset(x, y),
+                                                Offset(minOf(x + 12f, size.width), y),
+                                                strokeWidth = 1.5f)
+                                            x += 24f
                                         }
                                     }
                                     line(live.historyRam, ramColor)
