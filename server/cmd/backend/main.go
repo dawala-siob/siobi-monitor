@@ -87,6 +87,9 @@ func main() {
 	mux.HandleFunc("/api/audit", handleAudit)
 	mux.HandleFunc("/api/heartbeat", handleHeartbeat)
 	mux.HandleFunc("/api/deadmen", handleDeadmen)
+	mux.HandleFunc("/api/action", handleActionCreate)
+	mux.HandleFunc("/api/actions/poll", handleActionPoll)
+	mux.HandleFunc("/api/actions/result", handleActionResult)
 	mux.HandleFunc("/api/pair", handlePair)
 	mux.HandleFunc("/api/pair/", handlePairStatus)
 	mux.HandleFunc("/ws", handleWS)
@@ -97,7 +100,14 @@ func main() {
 
 	go heartbeatLoop()
 	log.Printf("siobi-monitor backend dengar di %s", listen)
-	log.Fatal(http.ListenAndServe(listen, mux))
+	addrs := strings.Split(listen, ",")
+	for _, addr := range addrs[1:] {
+		go func(a string) {
+			log.Printf("dengar juga di %s", a)
+			log.Fatal(http.ListenAndServe(a, rateLimit(mux)))
+		}(strings.TrimSpace(addr))
+	}
+	log.Fatal(http.ListenAndServe(addrs[0], rateLimit(mux)))
 }
 
 func env(k, def string) string {
@@ -1011,4 +1021,131 @@ func deadmanLoop() {
 		}
 		deadmanMu.Unlock()
 	}
+}
+
+// --- Relay aksi allowlist: HP -> backend -> agent (tanpa SSH) ---
+
+type relayAction struct {
+	ID      string `json:"id"`
+	Server  string `json:"server"`
+	Kind    string `json:"kind"`
+	Service string `json:"service"`
+	Result  string `json:"result,omitempty"`
+	Done    bool   `json:"done"`
+	Ts      int64  `json:"ts"`
+}
+
+var (
+	relayMu    sync.Mutex
+	relayQueue = map[string][]*relayAction{}
+	relayByID  = map[string]*relayAction{}
+)
+
+func agentAuthorized(r *http.Request) bool {
+	return subtle.ConstantTimeCompare(
+		[]byte(r.Header.Get("Authorization")),
+		[]byte("Bearer "+agentToken)) == 1
+}
+
+func handleActionCreate(w http.ResponseWriter, r *http.Request) {
+	if !clientAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Method == http.MethodGet {
+		relayMu.Lock()
+		a := relayByID[r.URL.Query().Get("id")]
+		relayMu.Unlock()
+		if a == nil {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		json.NewEncoder(w).Encode(a)
+		return
+	}
+	var req struct{ Server, Kind, Service string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).
+		Decode(&req); err != nil ||
+		(req.Kind != "log" && req.Kind != "restart") ||
+		!regexp.MustCompile(`^[A-Za-z0-9@._-]+$`).MatchString(req.Service) ||
+		!regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(req.Server) {
+		http.Error(w, "aksi tidak valid", http.StatusBadRequest)
+		return
+	}
+	a := &relayAction{ID: randomHex(8), Server: req.Server,
+		Kind: req.Kind, Service: req.Service, Ts: time.Now().Unix()}
+	relayMu.Lock()
+	relayQueue[req.Server] = append(relayQueue[req.Server], a)
+	relayByID[a.ID] = a
+	relayMu.Unlock()
+	json.NewEncoder(w).Encode(a)
+}
+
+func handleActionPoll(w http.ResponseWriter, r *http.Request) {
+	if !agentAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	server := r.URL.Query().Get("server")
+	relayMu.Lock()
+	queue := relayQueue[server]
+	relayQueue[server] = nil
+	relayMu.Unlock()
+	if queue == nil {
+		queue = []*relayAction{}
+	}
+	json.NewEncoder(w).Encode(map[string]interface{}{"actions": queue})
+}
+
+func handleActionResult(w http.ResponseWriter, r *http.Request) {
+	if !agentAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	var req struct{ ID, Result string }
+	if err := json.NewDecoder(io.LimitReader(r.Body, 65536)).
+		Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	relayMu.Lock()
+	if a := relayByID[req.ID]; a != nil {
+		a.Result = req.Result
+		a.Done = true
+	}
+	relayMu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Rate limit sederhana per IP untuk backend publik.
+var (
+	rateMu   sync.Mutex
+	rateHits = map[string][]int64{}
+)
+
+func rateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := r.Header.Get("X-Forwarded-For")
+		if ip == "" {
+			ip = r.RemoteAddr
+		}
+		now := time.Now().Unix()
+		rateMu.Lock()
+		hits := rateHits[ip][:0]
+		for _, t := range rateHits[ip] {
+			if now-t < 60 {
+				hits = append(hits, t)
+			}
+		}
+		hits = append(hits, now)
+		rateHits[ip] = hits
+		over := len(hits) > 240
+		rateMu.Unlock()
+		if over {
+			http.Error(w, "terlalu banyak permintaan",
+				http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }

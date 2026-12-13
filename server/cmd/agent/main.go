@@ -98,6 +98,62 @@ func main() {
 		if resp.StatusCode != http.StatusOK {
 			log.Printf("push ditolak: %s", resp.Status)
 		}
+		pollActions(client, backend, token, id, services)
+	}
+}
+
+// pollActions menjalankan aksi allowlist dari backend: hanya log dan
+// restart service yang terdaftar di SERVICES agent ini.
+func pollActions(client *http.Client, backend, token, id string,
+	services []string) {
+	req, _ := http.NewRequest(http.MethodGet,
+		backend+"/api/actions/poll?server="+id, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var payload struct {
+		Actions []struct{ ID, Kind, Service string }
+	}
+	if json.NewDecoder(resp.Body).Decode(&payload) != nil {
+		return
+	}
+	allowed := map[string]bool{}
+	for _, s := range services {
+		allowed[strings.TrimSpace(s)] = true
+	}
+	for _, a := range payload.Actions {
+		result := "Service tidak ada di allowlist agent."
+		if allowed[a.Service] {
+			switch a.Kind {
+			case "log":
+				out, _ := exec.Command("sh", "-c",
+					"journalctl -u "+a.Service+" -n 50 --no-pager 2>/dev/null"+
+						" || logread 2>/dev/null | grep -i "+a.Service+
+						" | tail -50").CombinedOutput()
+				result = string(out)
+			case "restart":
+				out, _ := exec.Command("sh", "-c",
+					"systemctl restart "+a.Service+" 2>/dev/null"+
+						" && sleep 2 && systemctl is-active "+a.Service+
+						" || /etc/init.d/"+a.Service+" restart").CombinedOutput()
+				result = string(out)
+			}
+			if strings.TrimSpace(result) == "" {
+				result = "Selesai tanpa keluaran."
+			}
+		}
+		raw, _ := json.Marshal(map[string]string{
+			"id": a.ID, "result": result})
+		rreq, _ := http.NewRequest(http.MethodPost,
+			backend+"/api/actions/result", bytes.NewReader(raw))
+		rreq.Header.Set("Authorization", "Bearer "+token)
+		rreq.Header.Set("Content-Type", "application/json")
+		if rresp, err := client.Do(rreq); err == nil {
+			rresp.Body.Close()
+		}
 	}
 }
 
