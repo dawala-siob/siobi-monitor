@@ -195,7 +195,8 @@ private class TofuHostKeyRepository(
     private val prefs = context.getSharedPreferences(
         "hostkeys", Context.MODE_PRIVATE)
 
-    override fun check(host: String, key: ByteArray): Int {
+    override fun check(host: String?, key: ByteArray?): Int {
+        if (host == null || key == null) return com.jcraft.jsch.HostKeyRepository.CHANGED
         val fingerprint = android.util.Base64.encodeToString(
             java.security.MessageDigest.getInstance("SHA-256").digest(key),
             android.util.Base64.NO_WRAP)
@@ -210,11 +211,11 @@ private class TofuHostKeyRepository(
         }
     }
 
-    override fun add(hostkey: com.jcraft.jsch.HostKey, ui: com.jcraft.jsch.UserInfo?) {}
-    override fun remove(host: String, type: String) {}
-    override fun remove(host: String, type: String, key: ByteArray) {}
+    override fun add(hostkey: com.jcraft.jsch.HostKey?, ui: com.jcraft.jsch.UserInfo?) {}
+    override fun remove(host: String?, type: String?) {}
+    override fun remove(host: String?, type: String?, key: ByteArray?) {}
     override fun getHostKey(): Array<com.jcraft.jsch.HostKey> = emptyArray()
-    override fun getHostKey(host: String, type: String):
+    override fun getHostKey(host: String?, type: String?):
         Array<com.jcraft.jsch.HostKey> = emptyArray()
     override fun getKnownHostsRepositoryID(): String = "siobi-tofu"
 }
