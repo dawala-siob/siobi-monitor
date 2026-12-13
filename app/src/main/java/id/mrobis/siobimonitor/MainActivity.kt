@@ -708,7 +708,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun ScoreRing(score: Int, size: androidx.compose.ui.unit.Dp, color: Color) {
+    private fun ScoreRing(score: Int, size: androidx.compose.ui.unit.Dp, color: Color,
+        suffix: String = "dari 100") {
         val track = color.copy(alpha = 0.18f)
         Box(Modifier.size(size), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize()) {
@@ -728,7 +729,7 @@ class MainActivity : ComponentActivity() {
                 Text(score.toString(),
                     fontSize = (size.value * 0.34f).sp,
                     fontWeight = FontWeight.Bold, color = color)
-                Text("dari 100", style = MaterialTheme.typography.labelSmall,
+                Text(suffix, style = MaterialTheme.typography.labelSmall,
                     color = color.copy(alpha = 0.75f))
             }
         }
@@ -2615,25 +2616,27 @@ class MainActivity : ComponentActivity() {
                                 Text(entry.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold)
-                                Text(if (entry.online) "LIVE" else "OFFLINE",
+                                Text((if (entry.online) "LIVE" else "OFFLINE") +
+                                    " · uptime terpantau 24 jam",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (entry.online) scheme.primary
                                         else scheme.error)
                             }
                             ScoreRing(entry.uptimePct.roundToInt(), 64.dp,
-                                if (entry.uptimePct >= 95) scheme.primary
-                                else scheme.error)
+                                when {
+                                    entry.uptimePct >= 99 -> scheme.primary
+                                    entry.uptimePct >= 95 -> Color(0xFFE0A93E)
+                                    else -> scheme.error
+                                }, suffix = "%")
                         }
                         Spacer(Modifier.height(14.dp))
                         MetricBar("CPU rata-rata",
                             entry.avgCpu.roundToInt().coerceIn(0, 100),
-                            String.format(Locale.US, "%.0f%% · maks %.0f%%",
-                                entry.avgCpu, entry.maxCpu))
+                            String.format(Locale.US, "maks %.0f%%", entry.maxCpu))
                         Spacer(Modifier.height(12.dp))
                         MetricBar("RAM rata-rata",
                             entry.avgRam.roundToInt().coerceIn(0, 100),
-                            String.format(Locale.US, "%.0f%% · maks %.0f%%",
-                                entry.avgRam, entry.maxRam))
+                            String.format(Locale.US, "maks %.0f%%", entry.maxRam))
                         liveExtras[entry.id]?.let { live ->
                             if (live.historyCpu.size >= 2) {
                                 Spacer(Modifier.height(14.dp))
