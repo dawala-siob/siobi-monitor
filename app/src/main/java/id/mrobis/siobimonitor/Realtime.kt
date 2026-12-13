@@ -19,7 +19,9 @@ data class LiveExtra(
     val topProcesses: List<Pair<String, Double>>,
     val historyCpu: List<Double> = emptyList(),
     val historyRam: List<Double> = emptyList(),
-    val security: SecurityInfo? = null
+    val security: SecurityInfo? = null,
+    val disks: List<Triple<String, Double, Double>> = emptyList(),
+    val ifaces: List<Triple<String, Double, Double>> = emptyList()
 )
 
 data class SecurityInfo(
@@ -76,6 +78,22 @@ object RealtimeParser {
                 histRam += h.optDouble("ramPercent")
             }
         }
+        val disks = mutableListOf<Triple<String, Double, Double>>()
+        m.optJSONArray("disks")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val d = arr.optJSONObject(i) ?: continue
+                disks += Triple(d.optString("mount"),
+                    d.optDouble("usedGb"), d.optDouble("totalGb"))
+            }
+        }
+        val ifaces = mutableListOf<Triple<String, Double, Double>>()
+        m.optJSONArray("ifaces")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val d = arr.optJSONObject(i) ?: continue
+                ifaces += Triple(d.optString("name"),
+                    d.optDouble("rxBps"), d.optDouble("txBps"))
+            }
+        }
         val extra = LiveExtra(
             cpuPercent = m.optDouble("cpuPercent"),
             netRxBps = m.optDouble("netRxBps"),
@@ -93,7 +111,9 @@ object RealtimeParser {
                     integrityOk = sec.optBoolean("integrityOk", true),
                     changedFiles = sec.optInt("changedFiles")
                 )
-            }
+            },
+            disks = disks,
+            ifaces = ifaces
         )
         return metrics to extra
     }

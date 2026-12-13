@@ -1187,6 +1187,31 @@ class MainActivity : ComponentActivity() {
                                                 .onSurfaceVariant)
                                     }
                                 }
+                                if (live.disks.isNotEmpty()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Disk per mount",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold)
+                                    live.disks.forEach { (mount, used, total) ->
+                                        val pct = if (total > 0)
+                                            (used / total * 100).roundToInt() else 0
+                                        Text("$mount — ${"%.1f".format(used)}/" +
+                                            "${"%.1f".format(total)} GB ($pct%)",
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                                if (live.ifaces.isNotEmpty()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Jaringan per antarmuka",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold)
+                                    live.ifaces.forEach { (name, rx, tx) ->
+                                        Text("$name — turun " +
+                                            "${RealtimeParser.formatBps(rx)} · naik " +
+                                            RealtimeParser.formatBps(tx),
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
                                 if (live.topProcesses.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Proses teratas (RAM)",
@@ -2314,7 +2339,8 @@ class MainActivity : ComponentActivity() {
     private data class ReportEntry(
         val id: String, val name: String, val online: Boolean,
         val uptimePct: Double, val avgCpu: Double, val maxCpu: Double,
-        val avgRam: Double, val maxRam: Double
+        val avgRam: Double, val maxRam: Double,
+        val daily: List<Triple<String, Double, Double>> = emptyList()
     )
 
     private fun sendAudit(
@@ -2403,6 +2429,18 @@ class MainActivity : ComponentActivity() {
                             ?.name ?: r.getString("id"),
                         online = r.optBoolean("online"),
                         uptimePct = r.optDouble("uptimePct"),
+                        daily = run {
+                            val out = mutableListOf<Triple<String, Double, Double>>()
+                            r.optJSONArray("daily")?.let { arr ->
+                                for (i in 0 until arr.length()) {
+                                    val d = arr.optJSONObject(i) ?: continue
+                                    out += Triple(d.optString("day"),
+                                        d.optDouble("avgCpu"),
+                                        d.optDouble("uptimeH"))
+                                }
+                            }
+                            out
+                        },
                         avgCpu = r.optDouble("avgCpu"),
                         maxCpu = r.optDouble("maxCpu"),
                         avgRam = r.optDouble("avgRam"),
@@ -2637,6 +2675,15 @@ class MainActivity : ComponentActivity() {
                         MetricBar("RAM rata-rata",
                             entry.avgRam.roundToInt().coerceIn(0, 100),
                             String.format(Locale.US, "maks %.0f%%", entry.maxRam))
+                        if (entry.daily.size >= 2) {
+                            Spacer(Modifier.height(12.dp))
+                            val avg30 = entry.daily.map { it.second }.average()
+                            Text("30 hari terakhir: CPU rata-rata " +
+                                "${"%.0f".format(avg30)}% · " +
+                                "${entry.daily.size} hari tercatat",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant)
+                        }
                         liveExtras[entry.id]?.let { live ->
                             if (live.historyCpu.size >= 2) {
                                 Spacer(Modifier.height(14.dp))

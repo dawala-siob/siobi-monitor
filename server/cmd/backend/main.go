@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"regexp"
 	"path/filepath"
 	"strings"
@@ -81,6 +82,7 @@ func main() {
 	os.MkdirAll(dataDir, 0o700)
 	h.loadTokens()
 	h.loadHistory()
+	loadRollups()
 	loadChecks()
 	go checkLoop()
 	loadDeadmen()
@@ -171,6 +173,7 @@ func handlePush(w http.ResponseWriter, r *http.Request) {
 	point := HistoryPoint{probe.ID, now, probe.CpuPercent, ramPct}
 	st.History = append(st.History, point)
 	appendHistoryFile(point)
+	addRollup(probe.ID, now, probe.CpuPercent, ramPct)
 	cutoff := now - 24*3600
 	for len(st.History) > 0 && st.History[0].Ts < cutoff {
 		st.History = st.History[1:]
@@ -626,7 +629,8 @@ func handleReport(w http.ResponseWriter, r *http.Request) {
 	type report struct {
 		ID          string  `json:"id"`
 		Online      bool    `json:"online"`
-		UptimePct   float64 `json:"uptimePct"`
+		UptimePct   float64      `json:"uptimePct"`
+	Daily       []daySummary `json:"daily"`
 		AvgCpu      float64 `json:"avgCpu"`
 		MaxCpu      float64 `json:"maxCpu"`
 		AvgRam      float64 `json:"avgRam"`
@@ -636,7 +640,7 @@ func handleReport(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	reports := []report{}
 	for id, st := range h.servers {
-		rep := report{ID: id, Online: st.Online, Points: len(st.History)}
+		rep := report{ID: id, Online: st.Online, Points: len(st.History), Daily: dailySummaries(id)}
 		if len(st.History) > 0 {
 			var sumCpu, sumRam float64
 			for _, point := range st.History {
@@ -1196,4 +1200,96 @@ func publicURLOnly(raw string) bool {
 		}
 	}
 	return true
+}
+
+// --- Rollup harian 30 hari (ala Resource Monitor RAST) ---
+
+type dayRollup struct {
+	Day    string  `json:"day"`
+	Count  int     `json:"count"`
+	SumCpu float64 `json:"sumCpu"`
+	MaxCpu float64 `json:"maxCpu"`
+	SumRam float64 `json:"sumRam"`
+	MaxRam float64 `json:"maxRam"`
+}
+
+var (
+	rollupMu sync.Mutex
+	rollups  = map[string]map[string]*dayRollup{}
+)
+
+func rollupPath() string { return filepath.Join(dataDir, "rollup.json") }
+
+func loadRollups() {
+	raw, err := os.ReadFile(rollupPath())
+	if err == nil {
+		json.Unmarshal(raw, &rollups)
+	}
+}
+
+func addRollup(id string, ts int64, cpu, ram float64) {
+	day := time.Unix(ts, 0).In(time.FixedZone("WIB", 7*3600)).
+		Format("2006-01-02")
+	rollupMu.Lock()
+	defer rollupMu.Unlock()
+	if rollups[id] == nil {
+		rollups[id] = map[string]*dayRollup{}
+	}
+	d := rollups[id][day]
+	if d == nil {
+		d = &dayRollup{Day: day}
+		rollups[id][day] = d
+	}
+	d.Count++
+	d.SumCpu += cpu
+	d.SumRam += ram
+	if cpu > d.MaxCpu {
+		d.MaxCpu = cpu
+	}
+	if ram > d.MaxRam {
+		d.MaxRam = ram
+	}
+	// Simpan berkala saja agar tidak menulis tiap 5 detik.
+	if d.Count%60 == 0 {
+		cutoff := time.Now().AddDate(0, 0, -35).
+			Format("2006-01-02")
+		for srv, days := range rollups {
+			for day := range days {
+				if day < cutoff {
+					delete(days, day)
+				}
+			}
+			_ = srv
+		}
+		raw, _ := json.Marshal(rollups)
+		os.WriteFile(rollupPath(), raw, 0600)
+	}
+}
+
+type daySummary struct {
+	Day     string  `json:"day"`
+	AvgCpu  float64 `json:"avgCpu"`
+	MaxCpu  float64 `json:"maxCpu"`
+	AvgRam  float64 `json:"avgRam"`
+	UptimeH float64 `json:"uptimeH"`
+}
+
+func dailySummaries(id string) []daySummary {
+	rollupMu.Lock()
+	defer rollupMu.Unlock()
+	out := []daySummary{}
+	for _, d := range rollups[id] {
+		if d.Count == 0 {
+			continue
+		}
+		out = append(out, daySummary{Day: d.Day,
+			AvgCpu: d.SumCpu / float64(d.Count), MaxCpu: d.MaxCpu,
+			AvgRam:  d.SumRam / float64(d.Count),
+			UptimeH: float64(d.Count) * 5 / 3600})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Day < out[j].Day })
+	if len(out) > 30 {
+		out = out[len(out)-30:]
+	}
+	return out
 }

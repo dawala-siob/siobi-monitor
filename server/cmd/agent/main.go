@@ -37,6 +37,18 @@ type Security struct {
 	ScannedAt     int64 `json:"scannedAt"`
 }
 
+type Disk struct {
+	Mount   string  `json:"mount"`
+	UsedGb  float64 `json:"usedGb"`
+	TotalGb float64 `json:"totalGb"`
+}
+
+type Iface struct {
+	Name  string  `json:"name"`
+	RxBps float64 `json:"rxBps"`
+	TxBps float64 `json:"txBps"`
+}
+
 type Metrics struct {
 	ID           string    `json:"id"`
 	Hostname     string    `json:"hostname"`
@@ -57,11 +69,14 @@ type Metrics struct {
 	Services     []Service `json:"services"`
 	TopProcesses []Process `json:"topProcesses"`
 	Security     *Security `json:"security,omitempty"`
+	Disks        []Disk    `json:"disks"`
+	Ifaces       []Iface   `json:"ifaces"`
 }
 
 var (
 	prevCpuTotal, prevCpuIdle uint64
 	prevRx, prevTx            uint64
+	prevIfaces                = map[string][2]uint64{}
 	prevAt                    time.Time
 )
 
@@ -245,6 +260,29 @@ func collect(id, hostname string, services []string) Metrics {
 				tx += t
 			}
 		}
+		if !prevAt.IsZero() {
+			dt := now.Sub(prevAt).Seconds()
+			for _, line := range strings.Split(string(raw), "\n")[2:] {
+				parts := strings.SplitN(line, ":", 2)
+				if len(parts) != 2 {
+					continue
+				}
+				name := strings.TrimSpace(parts[0])
+				f := strings.Fields(parts[1])
+				if name == "lo" || len(f) < 9 {
+					continue
+				}
+				r, _ := strconv.ParseUint(f[0], 10, 64)
+				t, _ := strconv.ParseUint(f[8], 10, 64)
+				if prev, ok := prevIfaces[name]; ok && dt > 0 &&
+					r >= prev[0] && t >= prev[1] {
+					m.Ifaces = append(m.Ifaces, Iface{Name: name,
+						RxBps: float64(r-prev[0]) / dt,
+						TxBps: float64(t-prev[1]) / dt})
+				}
+				prevIfaces[name] = [2]uint64{r, t}
+			}
+		}
 		if !prevAt.IsZero() && rx >= prevRx && tx >= prevTx {
 			dt := now.Sub(prevAt).Seconds()
 			if dt > 0 {
@@ -291,6 +329,17 @@ func collect(id, hostname string, services []string) Metrics {
 		m.Services = []Service{}
 	}
 
+	m.Disks = disks()
+	if m.Ifaces == nil {
+		m.Ifaces = []Iface{}
+	}
+	sort.Slice(m.Ifaces, func(i, j int) bool {
+		return m.Ifaces[i].RxBps+m.Ifaces[i].TxBps >
+			m.Ifaces[j].RxBps+m.Ifaces[j].TxBps
+	})
+	if len(m.Ifaces) > 6 {
+		m.Ifaces = m.Ifaces[:6]
+	}
 	m.TopProcesses = topProcesses(5)
 	m.Security = readSecurity()
 	return m
@@ -347,4 +396,42 @@ func readSecurity() *Security {
 		return nil
 	}
 	return &sec
+}
+
+// disks: filesystem nyata dari /proc/mounts (bukan tmpfs/proc/dll).
+func disks() []Disk {
+	raw, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return []Disk{}
+	}
+	skip := map[string]bool{"tmpfs": true, "proc": true, "sysfs": true,
+		"devtmpfs": true, "devpts": true, "cgroup": true, "cgroup2": true,
+		"overlay": true, "squashfs": true, "ramfs": true, "mqueue": true,
+		"debugfs": true, "tracefs": true, "securityfs": true,
+		"pstore": true, "bpf": true, "configfs": true, "fusectl": true,
+		"hugetlbfs": true, "autofs": true, "binfmt_misc": true}
+	seen := map[string]bool{}
+	out := []Disk{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 3 || skip[f[2]] || seen[f[1]] {
+			continue
+		}
+		seen[f[1]] = true
+		var st syscall.Statfs_t
+		if syscall.Statfs(f[1], &st) != nil || st.Blocks == 0 {
+			continue
+		}
+		total := float64(st.Blocks) * float64(st.Bsize)
+		free := float64(st.Bavail) * float64(st.Bsize)
+		out = append(out, Disk{Mount: f[1],
+			UsedGb: (total - free) / 1e9, TotalGb: total / 1e9})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].TotalGb > out[j].TotalGb
+	})
+	if len(out) > 8 {
+		out = out[:8]
+	}
+	return out
 }
