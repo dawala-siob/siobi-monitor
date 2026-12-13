@@ -182,6 +182,7 @@ class MainActivity : ComponentActivity() {
     private var updateInfo by mutableStateOf<UpdateInfo?>(null)
     private var updateStatus by mutableStateOf("Belum diperiksa")
     private var downloading by mutableStateOf(false)
+    private var showUpdateDialog by mutableStateOf(false)
     private var servers by mutableStateOf<List<ServerConfig>>(Servers.all)
     private var liveExtras by mutableStateOf<Map<String, LiveExtra>>(emptyMap())
     private var realtimeConnected by mutableStateOf(false)
@@ -233,6 +234,13 @@ class MainActivity : ComponentActivity() {
 
     private fun refresh() {
         if (refreshing) return
+        // Realtime terhubung: data sudah mengalir tiap 5 detik,
+        // SSH polling hanya membuat spinner lama (apalagi tanpa
+        // Tailscale, tiap koneksi menunggu timeout).
+        if (LiveState.connected && LiveState.metrics.isNotEmpty()) {
+            lastUpdatedMs = System.currentTimeMillis()
+            return
+        }
         if (!KeyManager.hasKey(this)) return
         refreshing = true
         val collected = HashMap<String, Metrics>()
@@ -331,6 +339,8 @@ class MainActivity : ComponentActivity() {
                     info != null && info.versionCode > Updater.currentVersionCode(this) -> {
                         updateInfo = info
                         updateStatus = "Versi ${info.versionName} tersedia"
+                        if (silent) showUpdateDialog = true
+                        else startUpdate()
                     }
                     info != null -> {
                         updateInfo = null
@@ -410,6 +420,33 @@ class MainActivity : ComponentActivity() {
 
         BackHandler(enabled = inDetail || inSettingsSub) {
             if (inDetail) detailId = null else settingsPage = SettingsPage.NONE
+        }
+
+        if (showUpdateDialog && updateInfo != null) {
+            AlertDialog(
+                onDismissRequest = { showUpdateDialog = false },
+                icon = {
+                    Icon(painterResource(R.drawable.ic_download), contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary)
+                },
+                title = { Text("Pembaruan tersedia") },
+                text = {
+                    Text("Siobi Monitor ${updateInfo!!.versionName} sudah terbit. " +
+                        "Unduh dan pasang sekarang? Data server dan kunci " +
+                        "tetap aman.")
+                },
+                confirmButton = {
+                    Button(onClick = {
+                        showUpdateDialog = false
+                        startUpdate()
+                    }) { Text("Perbarui sekarang") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showUpdateDialog = false }) {
+                        Text("Nanti")
+                    }
+                }
+            )
         }
 
         val title = when {
