@@ -1639,8 +1639,10 @@ class MainActivity : ComponentActivity() {
                             0xFFD9A441, 0xFF4AA8C7, 0xFFD97BA6
                         )
                         onSave(ServerConfig(
-                            id = initial?.id
-                                ?: "srv-${System.currentTimeMillis()}",
+                            id = initial?.id ?: name.trim().lowercase()
+                                .replace(Regex("[^a-z0-9]+"), "-")
+                                .trim('-')
+                                .ifBlank { "srv-${System.currentTimeMillis()}" },
                             name = name.trim(),
                             role = role.trim(),
                             host = host.trim(),
