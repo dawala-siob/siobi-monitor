@@ -73,11 +73,14 @@ func main() {
 	os.MkdirAll(dataDir, 0o700)
 	h.loadTokens()
 	h.loadHistory()
+	loadChecks()
+	go checkLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/push", handlePush)
 	mux.HandleFunc("/api/state", handleState)
 	mux.HandleFunc("/api/report", handleReport)
+	mux.HandleFunc("/api/checks", handleChecks)
 	mux.HandleFunc("/api/pair", handlePair)
 	mux.HandleFunc("/api/pair/", handlePairStatus)
 	mux.HandleFunc("/ws", handleWS)
@@ -633,4 +636,140 @@ func handleReport(w http.ResponseWriter, r *http.Request) {
 	h.mu.Unlock()
 	json.NewEncoder(w).Encode(map[string]any{
 		"generatedAt": now, "servers": reports})
+}
+
+// --- Cek website ala Uptime Kuma: backend mengetuk URL berkala ---
+
+type webCheck struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	URL       string `json:"url"`
+	Up        bool   `json:"up"`
+	Status    int    `json:"status"`
+	LatencyMs int64  `json:"latencyMs"`
+	CertDays  int    `json:"certDays"`
+	CheckedAt int64  `json:"checkedAt"`
+	Error     string `json:"error,omitempty"`
+}
+
+var (
+	checksMu sync.Mutex
+	checks   []*webCheck
+)
+
+func checksPath() string { return filepath.Join(dataDir, "checks.json") }
+
+func loadChecks() {
+	data, err := os.ReadFile(checksPath())
+	if err != nil {
+		return
+	}
+	checksMu.Lock()
+	json.Unmarshal(data, &checks)
+	checksMu.Unlock()
+}
+
+func saveChecksLocked() {
+	data, _ := json.Marshal(checks)
+	os.WriteFile(checksPath(), data, 0o600)
+}
+
+func clientAuthorized(r *http.Request) bool {
+	token := r.URL.Query().Get("token")
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.tokens[token]
+	return ok && token != ""
+}
+
+func handleChecks(w http.ResponseWriter, r *http.Request) {
+	if !clientAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		checksMu.Lock()
+		defer checksMu.Unlock()
+		json.NewEncoder(w).Encode(map[string]interface{}{"checks": checks})
+	case http.MethodPost:
+		var req struct{ Name, URL string }
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil ||
+			(!strings.HasPrefix(req.URL, "https://") &&
+				!strings.HasPrefix(req.URL, "http://")) {
+			http.Error(w, "url tidak valid", http.StatusBadRequest)
+			return
+		}
+		checksMu.Lock()
+		if len(checks) >= 20 {
+			checksMu.Unlock()
+			http.Error(w, "maksimal 20", http.StatusTooManyRequests)
+			return
+		}
+		c := &webCheck{ID: randomHex(6), Name: req.Name, URL: req.URL,
+			CertDays: -1}
+		checks = append(checks, c)
+		saveChecksLocked()
+		checksMu.Unlock()
+		go runCheck(c)
+		json.NewEncoder(w).Encode(c)
+	case http.MethodDelete:
+		id := r.URL.Query().Get("id")
+		checksMu.Lock()
+		kept := checks[:0]
+		for _, c := range checks {
+			if c.ID != id {
+				kept = append(kept, c)
+			}
+		}
+		checks = kept
+		saveChecksLocked()
+		checksMu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+	}
+}
+
+func runCheck(c *webCheck) {
+	client := &http.Client{Timeout: 15 * time.Second}
+	start := time.Now()
+	resp, err := client.Get(c.URL)
+	latency := time.Since(start).Milliseconds()
+	checksMu.Lock()
+	wasUp, hadChecked := c.Up, c.CheckedAt > 0
+	c.LatencyMs = latency
+	c.CheckedAt = time.Now().Unix()
+	c.CertDays = -1
+	if err != nil {
+		c.Up, c.Status, c.Error = false, 0, "tidak terjangkau"
+	} else {
+		resp.Body.Close()
+		c.Status = resp.StatusCode
+		c.Up = resp.StatusCode >= 200 && resp.StatusCode < 400
+		c.Error = ""
+		if resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+			c.CertDays = int(time.Until(
+				resp.TLS.PeerCertificates[0].NotAfter).Hours() / 24)
+		}
+	}
+	up := c.Up
+	saveChecksLocked()
+	checksMu.Unlock()
+	if hadChecked && wasUp != up {
+	h.broadcast(map[string]interface{}{"type": "check", "check": c})
+	}
+}
+
+func checkLoop() {
+	for {
+		checksMu.Lock()
+		list := make([]*webCheck, len(checks))
+		copy(list, checks)
+		checksMu.Unlock()
+		for _, c := range list {
+			runCheck(c)
+		}
+		time.Sleep(60 * time.Second)
+	}
 }

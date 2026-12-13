@@ -164,7 +164,7 @@ private val LightScheme = lightColorScheme(
 )
 
 private enum class Tab { HOME, SERVERS, REPORT, SETTINGS }
-private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME, BACKUP }
+private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME, BACKUP, CHECKS }
 
 class MainActivity : ComponentActivity() {
 
@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
     private var realtimePaired by mutableStateOf(false)
     private var pairingCode by mutableStateOf<String?>(null)
     private var reportData by mutableStateOf<List<ReportEntry>>(emptyList())
+    private var webChecks by mutableStateOf<List<WebCheck>>(emptyList())
     private var realtimeClient: RealtimeClient? = null
 
     private val autoRefresh = object : Runnable {
@@ -396,6 +397,7 @@ class MainActivity : ComponentActivity() {
             settingsPage == SettingsPage.SERVERS -> "Kelola Server"
             settingsPage == SettingsPage.REALTIME -> "Realtime"
             settingsPage == SettingsPage.BACKUP -> "Cadangan"
+            settingsPage == SettingsPage.CHECKS -> "Cek Website"
             tab == Tab.HOME -> "Siobi Monitor"
             tab == Tab.SERVERS -> "Server"
             tab == Tab.REPORT -> "Laporan"
@@ -502,6 +504,7 @@ class MainActivity : ComponentActivity() {
                             s == SettingsPage.SERVERS -> ManageServersScreen()
                             s == SettingsPage.REALTIME -> RealtimeScreen()
                             s == SettingsPage.BACKUP -> BackupScreen()
+                            s == SettingsPage.CHECKS -> ChecksScreen()
                             t == Tab.HOME -> HomeScreen { detailId = it }
                             t == Tab.SERVERS -> ServersScreen { detailId = it }
                             t == Tab.REPORT -> ReportScreen()
@@ -1149,6 +1152,14 @@ class MainActivity : ComponentActivity() {
                         title = "Cadangan",
                         subtitle = "Ekspor/impor daftar server"
                     ) { onOpen(SettingsPage.BACKUP) }
+                    HorizontalDivider(
+                        Modifier.padding(start = 72.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(
+                        icon = R.drawable.ic_info,
+                        title = "Cek Website",
+                        subtitle = "Pantau website dari luar ala Uptime Kuma"
+                    ) { onOpen(SettingsPage.CHECKS) }
                 }
             }
             item {
@@ -1967,6 +1978,157 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+
+    private data class WebCheck(
+        val id: String, val name: String, val url: String, val up: Boolean,
+        val status: Int, val latencyMs: Long, val certDays: Int
+    )
+
+    private fun realtimeToken(): String? =
+        getSharedPreferences("realtime", Context.MODE_PRIVATE)
+            .getString("token", null)
+
+    private fun fetchChecks() {
+        val token = realtimeToken() ?: return
+        if (backendUrl.isBlank()) return
+        Thread {
+            try {
+                val conn = (java.net.URL("$backendUrl/api/checks?token=$token")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val arr = org.json.JSONObject(
+                    conn.inputStream.bufferedReader().readText())
+                    .getJSONArray("checks")
+                val list = (0 until arr.length()).map { i ->
+                    val c = arr.getJSONObject(i)
+                    WebCheck(c.getString("id"), c.optString("name"),
+                        c.optString("url"), c.optBoolean("up"),
+                        c.optInt("status"), c.optLong("latencyMs"),
+                        c.optInt("certDays", -1))
+                }
+                mainHandler.post { webChecks = list }
+            } catch (e: Exception) {
+            }
+        }.start()
+    }
+
+    private fun mutateCheck(method: String, body: String?, id: String?) {
+        val token = realtimeToken() ?: return
+        Thread {
+            try {
+                val url = "$backendUrl/api/checks?token=$token" +
+                    if (id != null) "&id=$id" else ""
+                val conn = (java.net.URL(url)
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = method
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    if (body != null) {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                        outputStream.write(body.toByteArray())
+                    }
+                }
+                conn.inputStream?.readBytes()
+            } catch (e: Exception) {
+            }
+            Thread.sleep(1500)
+            fetchChecks()
+        }.start()
+    }
+
+    @Composable
+    private fun ChecksScreen() {
+        LaunchedEffect(Unit) { fetchChecks() }
+        var name by remember { mutableStateOf("") }
+        var url by remember { mutableStateOf("https://") }
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Text("Backend mengetuk alamat ini tiap menit dari luar, " +
+                    "seperti Uptime Kuma. Mati atau hidup lagi memicu notifikasi.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(webChecks, key = { it.id }) { check ->
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme
+                            .surfaceContainerLow)
+                ) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(check.name.ifBlank { check.url },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Text(check.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant)
+                            Text(
+                                (if (check.up) "UP ${check.status} · " +
+                                    "${check.latencyMs} ms" else "DOWN") +
+                                    if (check.certDays >= 0)
+                                        " · sertifikat ${check.certDays} hari"
+                                    else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (check.up)
+                                    MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(onClick = {
+                            mutateCheck("DELETE", null, check.id)
+                        }) { Text("Hapus") }
+                    }
+                }
+            }
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme
+                            .surfaceContainerLow)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text("Tambah website",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(name, { name = it },
+                            label = { Text("Nama") },
+                            modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(url, { url = it },
+                            label = { Text("Alamat (https://…)") },
+                            modifier = Modifier.fillMaxWidth())
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                val body = org.json.JSONObject()
+                                    .put("name", name.trim())
+                                    .put("url", url.trim()).toString()
+                                mutateCheck("POST", body, null)
+                                name = ""
+                                url = "https://"
+                            },
+                            enabled = url.startsWith("http"),
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Tambah") }
+                    }
+                }
+            }
+        }
+    }
+
     private data class ReportEntry(
         val id: String, val name: String, val online: Boolean,
         val uptimePct: Double, val avgCpu: Double, val maxCpu: Double,
@@ -2010,7 +2172,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ReportScreen() {
-        LaunchedEffect(Unit) { fetchReport() }
+        LaunchedEffect(Unit) { fetchReport(); fetchChecks() }
         val scheme = MaterialTheme.colorScheme
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
@@ -2057,6 +2219,61 @@ class MainActivity : ComponentActivity() {
                         body = "Hubungkan realtime di Pengaturan agar backend " +
                             "mengumpulkan riwayat 24 jam.",
                         actionLabel = null)
+                }
+            }
+            if (webChecks.isNotEmpty()) {
+                item {
+                    Text("Website",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                items(webChecks, key = { "web-" + it.id }) { check ->
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = scheme.surfaceContainerLow)
+                    ) {
+                        Row(
+                            Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier.size(12.dp).background(
+                                    if (check.up) scheme.primary
+                                    else scheme.error,
+                                    RoundedCornerShape(6.dp)))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(check.name.ifBlank { check.url },
+                                    style = MaterialTheme.typography
+                                        .titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(check.url,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(if (check.up) "${check.latencyMs} ms"
+                                    else "DOWN",
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (check.up) scheme.primary
+                                        else scheme.error)
+                                if (check.certDays >= 0) {
+                                    Text("TLS ${check.certDays} hari",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = if (check.certDays < 14)
+                                            scheme.error
+                                        else scheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Text("Server",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
                 }
             }
             items(reportData, key = { it.id }) { entry ->

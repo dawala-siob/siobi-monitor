@@ -85,6 +85,12 @@ class RealtimeService : Service() {
                     LiveState.extras = LiveState.extras - id
                     updateStatus()
                 },
+                onCheck = { name, up ->
+                    if (up) alert("web-$name", "Website pulih",
+                        "$name kembali bisa diakses.")
+                    else alert("web-$name", "Website DOWN",
+                        "$name tidak bisa diakses dari luar.")
+                },
                 onConnection = { connected ->
                     LiveState.connected = connected
                     updateStatus()
