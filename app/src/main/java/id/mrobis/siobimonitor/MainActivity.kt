@@ -2624,8 +2624,8 @@ class MainActivity : ComponentActivity() {
                             }
                             ScoreRing(entry.uptimePct.roundToInt(), 64.dp,
                                 when {
-                                    entry.uptimePct >= 99 -> scheme.primary
-                                    entry.uptimePct >= 95 -> Color(0xFFE0A93E)
+                                    entry.uptimePct >= 90 -> scheme.primary
+                                    entry.uptimePct >= 75 -> Color(0xFFE0A93E)
                                     else -> scheme.error
                                 }, suffix = "%")
                         }
