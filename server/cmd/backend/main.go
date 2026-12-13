@@ -17,6 +17,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"path/filepath"
@@ -61,12 +62,18 @@ var (
 	h          = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]*sync.Mutex{},
 		pairs: map[string]*pairRequest{}, tokens: map[string]string{}}
 	agentToken string
+	agentTokens = map[string]string{}
 	dataDir    string
 )
 
 func main() {
 	listen := env("LISTEN", "127.0.0.1:8910")
 	agentToken = os.Getenv("AGENT_TOKEN")
+	for _, pair := range strings.Split(os.Getenv("AGENT_TOKENS"), ",") {
+		if kv := strings.SplitN(pair, ":", 2); len(kv) == 2 {
+			agentTokens[kv[0]] = kv[1]
+		}
+	}
 	dataDir = env("DATA_DIR", "/var/lib/siobi-monitor")
 	if agentToken == "" {
 		log.Fatal("AGENT_TOKEN wajib diisi")
@@ -126,11 +133,6 @@ func randomHex(n int) string {
 // ---------------------------------------------------------------- push agent
 
 func handlePush(w http.ResponseWriter, r *http.Request) {
-	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),
-		[]byte("Bearer "+agentToken)) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		http.Error(w, "bad body", http.StatusBadRequest)
@@ -141,6 +143,11 @@ func handlePush(w http.ResponseWriter, r *http.Request) {
 		CpuPercent float64 `json:"cpuPercent"`
 		RamUsedGb  float64 `json:"ramUsedGb"`
 		RamTotalGb float64 `json:"ramTotalGb"`
+	}
+	json.Unmarshal(body, &probe)
+	if !agentAuthorizedFor(r, probe.ID) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
 	}
 	if json.Unmarshal(body, &probe) != nil || probe.ID == "" {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -721,8 +728,7 @@ func handleChecks(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var req struct{ Name, URL string }
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&req); err != nil ||
-			(!strings.HasPrefix(req.URL, "https://") &&
-				!strings.HasPrefix(req.URL, "http://")) {
+			!publicURLOnly(req.URL) {
 			http.Error(w, "url tidak valid", http.StatusBadRequest)
 			return
 		}
@@ -758,7 +764,13 @@ func handleChecks(w http.ResponseWriter, r *http.Request) {
 }
 
 func runCheck(c *webCheck) {
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 15 * time.Second,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || !publicURLOnly(req.URL.String()) {
+				return http.ErrUseLastResponse
+			}
+			return nil
+		}}
 	start := time.Now()
 	resp, err := client.Get(c.URL)
 	latency := time.Since(start).Milliseconds()
@@ -1042,9 +1054,20 @@ var (
 )
 
 func agentAuthorized(r *http.Request) bool {
+	return agentAuthorizedFor(r, "")
+}
+
+// agentAuthorizedFor: token per-node bila terdaftar, selain itu token bersama.
+func agentAuthorizedFor(r *http.Request, server string) bool {
+	expected := agentToken
+	if server != "" {
+		if t, ok := agentTokens[server]; ok {
+			expected = t
+		}
+	}
 	return subtle.ConstantTimeCompare(
 		[]byte(r.Header.Get("Authorization")),
-		[]byte("Bearer "+agentToken)) == 1
+		[]byte("Bearer "+expected)) == 1
 }
 
 func handleActionCreate(w http.ResponseWriter, r *http.Request) {
@@ -1082,7 +1105,7 @@ func handleActionCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleActionPoll(w http.ResponseWriter, r *http.Request) {
-	if !agentAuthorized(r) {
+	if !agentAuthorizedFor(r, r.URL.Query().Get("server")) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -1148,4 +1171,29 @@ func rateLimit(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// publicURLOnly menolak URL cek yang menunjuk jaringan privat
+// (anti SSRF ke tailnet/LAN dari backend).
+func publicURLOnly(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return false
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); ip != nil {
+		return !(ip.IsPrivate() || ip.IsLoopback() ||
+			ip.IsLinkLocalUnicast() || ip.IsUnspecified())
+	}
+	ips, err := net.LookupIP(host)
+	if err != nil || len(ips) == 0 {
+		return false
+	}
+	for _, ip := range ips {
+		if ip.IsPrivate() || ip.IsLoopback() ||
+			ip.IsLinkLocalUnicast() || ip.IsUnspecified() {
+			return false
+		}
+	}
+	return true
 }

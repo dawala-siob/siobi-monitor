@@ -146,7 +146,7 @@ func pollActions(client *http.Client, backend, token, id string,
 			}
 		}
 		raw, _ := json.Marshal(map[string]string{
-			"id": a.ID, "result": result})
+			"id": a.ID, "result": result, "server": id})
 		rreq, _ := http.NewRequest(http.MethodPost,
 			backend+"/api/actions/result", bytes.NewReader(raw))
 		rreq.Header.Set("Authorization", "Bearer "+token)
