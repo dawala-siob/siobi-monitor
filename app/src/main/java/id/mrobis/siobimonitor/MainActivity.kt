@@ -255,6 +255,13 @@ class MainActivity : ComponentActivity() {
                             // (mode tanpa Tailscale di HP).
                             results = snapshot + LiveState.metrics
                                 .filterValues { it.online }
+                                .mapKeys { (id, _) ->
+                                    servers.firstOrNull { srv ->
+                                        srv.id == id || srv.name.lowercase()
+                                            .replace(Regex("[^a-z0-9]+"), "-")
+                                            .trim('-') == id
+                                    }?.id ?: id
+                                }
                             refreshing = false
                             lastUpdatedMs = System.currentTimeMillis()
                             recordHistory(snapshot)
@@ -370,10 +377,21 @@ class MainActivity : ComponentActivity() {
         var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
         LaunchedEffect(LiveState.metrics, LiveState.extras,
             LiveState.connected, LiveState.offlineIds) {
+            // Cocokkan ID agent ke entri server lewat slug nama,
+            // agar entri lama tetap menempel ke data LIVE.
+            fun remapId(agentId: String): String =
+                servers.firstOrNull { srv ->
+                    srv.id == agentId ||
+                        srv.name.lowercase()
+                            .replace(Regex("[^a-z0-9]+"), "-")
+                            .trim('-') == agentId
+                }?.id ?: agentId
             if (LiveState.metrics.isNotEmpty()) {
                 results = results + LiveState.metrics
+                    .mapKeys { (id, _) -> remapId(id) }
             }
             liveExtras = LiveState.extras
+                .mapKeys { (id, _) -> remapId(id) }
             realtimeConnected = LiveState.connected
             LiveState.offlineIds.forEach { id ->
                 results[id]?.let { old ->
