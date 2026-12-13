@@ -163,7 +163,7 @@ private val LightScheme = lightColorScheme(
     outlineVariant = Color(0xFFC2CDD9)
 )
 
-private enum class Tab { HOME, SERVERS, SETTINGS }
+private enum class Tab { HOME, SERVERS, REPORT, SETTINGS }
 private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME, BACKUP }
 
 class MainActivity : ComponentActivity() {
@@ -185,7 +185,7 @@ class MainActivity : ComponentActivity() {
     private var realtimeConnected by mutableStateOf(false)
     private var realtimePaired by mutableStateOf(false)
     private var pairingCode by mutableStateOf<String?>(null)
-    private var reportLines by mutableStateOf<List<String>>(emptyList())
+    private var reportData by mutableStateOf<List<ReportEntry>>(emptyList())
     private var realtimeClient: RealtimeClient? = null
 
     private val autoRefresh = object : Runnable {
@@ -348,7 +348,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun subtitleLine(): String {
-        val online = results.values.count { it.online }
+        val online = servers.count { results[it.id]?.online == true }
         val time = if (lastUpdatedMs > 0)
             SimpleDateFormat("HH:mm", Locale("id")).format(Date(lastUpdatedMs))
         else "data contoh"
@@ -398,6 +398,7 @@ class MainActivity : ComponentActivity() {
             settingsPage == SettingsPage.BACKUP -> "Cadangan"
             tab == Tab.HOME -> "Siobi Monitor"
             tab == Tab.SERVERS -> "Server"
+            tab == Tab.REPORT -> "Laporan"
             else -> "Pengaturan"
         }
 
@@ -464,6 +465,12 @@ class MainActivity : ComponentActivity() {
                             label = { Text("Server") }
                         )
                         NavigationBarItem(
+                            selected = tab == Tab.REPORT,
+                            onClick = { tab = Tab.REPORT },
+                            icon = { Icon(painterResource(R.drawable.ic_info), null) },
+                            label = { Text("Laporan") }
+                        )
+                        NavigationBarItem(
                             selected = tab == Tab.SETTINGS,
                             onClick = { tab = Tab.SETTINGS },
                             icon = { Icon(painterResource(R.drawable.ic_settings), null) },
@@ -497,6 +504,7 @@ class MainActivity : ComponentActivity() {
                             s == SettingsPage.BACKUP -> BackupScreen()
                             t == Tab.HOME -> HomeScreen { detailId = it }
                             t == Tab.SERVERS -> ServersScreen { detailId = it }
+                            t == Tab.REPORT -> ReportScreen()
                             else -> SettingsScreen { settingsPage = it }
                         }
                     }
@@ -526,7 +534,6 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxSize()
             ) {
                 item { HeroCard(avgScore, online.size) }
-                item { ReportCard() }
                 if (!hasRsa) {
                     item {
                         NoticeCard(
@@ -612,7 +619,7 @@ class MainActivity : ComponentActivity() {
                             color = scheme.onPrimaryContainer
                         )
                         Spacer(Modifier.height(4.dp))
-                        Text(Insights.global(results),
+                        Text(Insights.global(results, servers),
                             style = MaterialTheme.typography.bodyMedium,
                             color = scheme.onPrimaryContainer.copy(alpha = 0.85f))
                     }
@@ -1960,6 +1967,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private data class ReportEntry(
+        val id: String, val name: String, val online: Boolean,
+        val uptimePct: Double, val avgCpu: Double, val maxCpu: Double,
+        val avgRam: Double, val maxRam: Double
+    )
+
     private fun fetchReport() {
         val token = getSharedPreferences("realtime", Context.MODE_PRIVATE)
             .getString("token", null) ?: return
@@ -1974,44 +1987,144 @@ class MainActivity : ComponentActivity() {
                 val root = org.json.JSONObject(
                     conn.inputStream.bufferedReader().readText())
                 val arr = root.getJSONArray("servers")
-                val lines = (0 until arr.length()).map { i ->
+                val entries = (0 until arr.length()).map { i ->
                     val r = arr.getJSONObject(i)
-                    val name = servers.firstOrNull { it.id == r.getString("id") }
-                        ?.name ?: r.getString("id")
-                    String.format(Locale.US,
-                        "%s — uptime %.0f%% · CPU rata-rata %.0f%% (maks %.0f%%) · RAM maks %.0f%%",
-                        name, r.optDouble("uptimePct"), r.optDouble("avgCpu"),
-                        r.optDouble("maxCpu"), r.optDouble("maxRam"))
-                }.sorted()
-                mainHandler.post { reportLines = lines }
+                    ReportEntry(
+                        id = r.getString("id"),
+                        name = servers.firstOrNull { it.id == r.getString("id") }
+                            ?.name ?: r.getString("id"),
+                        online = r.optBoolean("online"),
+                        uptimePct = r.optDouble("uptimePct"),
+                        avgCpu = r.optDouble("avgCpu"),
+                        maxCpu = r.optDouble("maxCpu"),
+                        avgRam = r.optDouble("avgRam"),
+                        maxRam = r.optDouble("maxRam")
+                    )
+                }.sortedBy { it.name.lowercase() }
+                mainHandler.post { reportData = entries }
             } catch (e: Exception) {
-                // Laporan gagal diambil; kartu menampilkan keadaan terakhir.
+                // Laporan gagal diambil; halaman menampilkan keadaan terakhir.
             }
         }.start()
     }
 
     @Composable
-    private fun ReportCard() {
+    private fun ReportScreen() {
         LaunchedEffect(Unit) { fetchReport() }
-        if (reportLines.isEmpty()) return
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        val scheme = MaterialTheme.colorScheme
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
         ) {
-            Column(Modifier.padding(18.dp)) {
-                Text("Laporan 24 jam terakhir",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                reportLines.forEach { line ->
-                    Text(line, style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(4.dp))
+            item {
+                Card(
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .background(Brush.linearGradient(
+                                listOf(scheme.primaryContainer,
+                                    scheme.tertiaryContainer)))
+                            .padding(20.dp)
+                    ) {
+                        Column {
+                            Text("24 jam terakhir",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            val avgUptime = if (reportData.isEmpty()) 0.0
+                                else reportData.map { it.uptimePct }.average()
+                            Text(
+                                if (reportData.isEmpty()) "Menyiapkan laporan…"
+                                else String.format(Locale.US,
+                                    "Uptime rata-rata %.0f%%", avgUptime),
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = scheme.onPrimaryContainer)
+                            Text("${reportData.count { it.online }} dari " +
+                                "${reportData.size} server LIVE sekarang",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onPrimaryContainer.copy(alpha = 0.85f))
+                        }
+                    }
+                }
+            }
+            if (reportData.isEmpty()) {
+                item {
+                    NoticeCard(
+                        title = "Laporan belum tersedia",
+                        body = "Hubungkan realtime di Pengaturan agar backend " +
+                            "mengumpulkan riwayat 24 jam.",
+                        actionLabel = null)
+                }
+            }
+            items(reportData, key = { it.id }) { entry ->
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = scheme.surfaceContainerLow)
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(entry.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(if (entry.online) "LIVE" else "OFFLINE",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (entry.online) scheme.primary
+                                        else scheme.error)
+                            }
+                            ScoreRing(entry.uptimePct.roundToInt(), 64.dp,
+                                if (entry.uptimePct >= 95) scheme.primary
+                                else scheme.error)
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        MetricBar("CPU rata-rata",
+                            entry.avgCpu.roundToInt().coerceIn(0, 100),
+                            String.format(Locale.US, "%.0f%% · maks %.0f%%",
+                                entry.avgCpu, entry.maxCpu))
+                        Spacer(Modifier.height(12.dp))
+                        MetricBar("RAM rata-rata",
+                            entry.avgRam.roundToInt().coerceIn(0, 100),
+                            String.format(Locale.US, "%.0f%% · maks %.0f%%",
+                                entry.avgRam, entry.maxRam))
+                        liveExtras[entry.id]?.let { live ->
+                            if (live.historyCpu.size >= 2) {
+                                Spacer(Modifier.height(14.dp))
+                                Text("CPU (hijau) · RAM (ungu)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onSurfaceVariant)
+                                Spacer(Modifier.height(6.dp))
+                                val cpuColor = scheme.primary
+                                val ramColor = scheme.tertiary
+                                Canvas(Modifier.fillMaxWidth().height(80.dp)) {
+                                    fun line(values: List<Double>, color: Color) {
+                                        if (values.size < 2) return
+                                        val stepX = size.width / (values.size - 1)
+                                        var prev: Offset? = null
+                                        values.forEachIndexed { i, v ->
+                                            val point = Offset(i * stepX,
+                                                size.height * (1f - (v / 100.0)
+                                                    .coerceIn(0.0, 1.0).toFloat()))
+                                            prev?.let {
+                                                drawLine(color, it, point,
+                                                    strokeWidth = 3f)
+                                            }
+                                            prev = point
+                                        }
+                                    }
+                                    line(live.historyRam, ramColor)
+                                    line(live.historyCpu, cpuColor)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
-
 
     private fun versionName(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "-"

@@ -172,10 +172,8 @@ object Insights {
         return "${server.name}: " + notes.joinToString("; ") + "."
     }
 
-    fun global(results: Map<String, Metrics>): String {
-        val entries = results.entries.map { (id, m) ->
-            ServerConfig(id, id, "", "", "", 0) to m
-        }
+    fun global(results: Map<String, Metrics>, servers: List<ServerConfig>): String {
+        val entries = servers.mapNotNull { s -> results[s.id]?.let { s to it } }
         if (entries.isEmpty()) return "Menyiapkan pemantauan server Bos…"
         val offline = entries.filter { !it.second.online }
         if (offline.isNotEmpty()) {

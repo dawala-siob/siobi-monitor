@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
@@ -106,7 +107,8 @@ func randomHex(n int) string {
 // ---------------------------------------------------------------- push agent
 
 func handlePush(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Authorization") != "Bearer "+agentToken {
+	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")),
+		[]byte("Bearer "+agentToken)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -203,6 +205,17 @@ func handlePair(w http.ResponseWriter, r *http.Request) {
 	p := &pairRequest{ID: randomHex(8), Code: code, Device: req.Device,
 		Created: time.Now().Unix()}
 	h.mu.Lock()
+	now := time.Now().Unix()
+	for id, old := range h.pairs {
+		if now-old.Created > 600 {
+			delete(h.pairs, id)
+		}
+	}
+	if len(h.pairs) >= 5 {
+		h.mu.Unlock()
+		http.Error(w, "terlalu banyak pairing", http.StatusTooManyRequests)
+		return
+	}
 	h.pairs[p.ID] = p
 	h.mu.Unlock()
 	log.Printf("pairing diminta device=%q kode=%s", req.Device, code)
@@ -214,7 +227,7 @@ func handlePairStatus(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	p, ok := h.pairs[id]
 	h.mu.Unlock()
-	if !ok {
+	if !ok || time.Now().Unix()-p.Created > 600 {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -445,6 +458,9 @@ func handleDashboard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Write([]byte(dashboardHTML))
 }
 
