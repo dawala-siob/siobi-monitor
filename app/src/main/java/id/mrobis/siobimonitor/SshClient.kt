@@ -169,6 +169,54 @@ object SshClient {
         }
     }
 
+    /**
+     * Aksi allowlist saja: log service (Tier 1) dan restart service
+     * terdaftar (Tier 2). Tidak ada shell bebas dari aplikasi.
+     */
+    fun action(
+        context: Context, server: ServerConfig, kind: String, service: String
+    ): String {
+        if (!service.matches(Regex("[A-Za-z0-9@._-]+"))) {
+            return "Nama service tidak valid."
+        }
+        val command = when (kind) {
+            "log" -> "journalctl -u $service -n 50 --no-pager 2>/dev/null " +
+                "|| logread 2>/dev/null | grep -i $service | tail -50 " +
+                "|| echo 'Log tidak tersedia di server ini.'"
+            "restart" -> "systemctl restart $service 2>/dev/null " +
+                "&& sleep 2 && systemctl is-active $service " +
+                "|| /etc/init.d/$service restart"
+            else -> return "Aksi tidak dikenal."
+        }
+        var session: com.jcraft.jsch.Session? = null
+        var channel: ChannelExec? = null
+        return try {
+            val jsch = JSch()
+            KeyManager.identities(context).forEachIndexed { index, (priv, pub) ->
+                jsch.addIdentity("siobi-monitor-$index", priv, pub, null)
+            }
+            jsch.hostKeyRepository = TofuHostKeyRepository(context)
+            session = jsch.getSession(server.user, server.host, 22)
+            session.setConfig("StrictHostKeyChecking", "yes")
+            session.setConfig("PreferredAuthentications", "publickey")
+            session.setConfig("server_host_key",
+                "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256," +
+                    "ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,ssh-rsa")
+            session.connect(CONNECT_TIMEOUT_MS)
+            channel = session.openChannel("exec") as ChannelExec
+            channel.setCommand(command)
+            val input = channel.inputStream
+            channel.connect()
+            val out = input.readBytes().toString(Charsets.UTF_8)
+            out.ifBlank { "Selesai tanpa keluaran." }.take(8000)
+        } catch (e: Exception) {
+            "Gagal: ${friendlyError(e)}"
+        } finally {
+            try { channel?.disconnect() } catch (_: Exception) {}
+            try { session?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
     private fun friendlyError(e: Exception): String {
         val msg = (e.message ?: e.javaClass.simpleName).lowercase()
         return when {

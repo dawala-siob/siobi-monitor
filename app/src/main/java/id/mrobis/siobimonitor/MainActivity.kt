@@ -520,6 +520,22 @@ class MainActivity : ComponentActivity() {
     // Beranda: satu metrik hero, peringatan bila ada, lalu daftar server.
     // -----------------------------------------------------------------------
 
+    /** Triase 3 detik: offline dulu, lalu skor terendah. */
+    private fun sortedServers(): List<ServerConfig> =
+        servers.sortedWith(compareBy(
+            { s: ServerConfig ->
+                val m = results[s.id]
+                when {
+                    m == null || !m.online -> 0
+                    m.healthScore < 65 -> 1
+                    m.healthScore < 85 -> 2
+                    else -> 3
+                }
+            },
+            { s: ServerConfig -> results[s.id]?.healthScore ?: 0 },
+            { s: ServerConfig -> s.name.lowercase() }
+        ))
+
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     private fun HomeScreen(onOpen: (String) -> Unit) {
@@ -567,7 +583,7 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                 }
-                items(servers, key = { it.id }) { server ->
+                items(sortedServers(), key = { it.id }) { server ->
                     ServerRow(server, results[server.id]) { onOpen(server.id) }
                 }
                 item {
@@ -736,17 +752,42 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.weight(1f)) {
                     Text(server.name, style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
+                    val staleSec = if (m != null && m.checkedAtMs > 0)
+                        (System.currentTimeMillis() - m.checkedAtMs) / 1000
+                    else 0
                     Text(
                         when {
                             m == null -> server.role
                             m.online -> "${server.role} · RAM ${m.ramUsedPct}% · " +
-                                "disk ${m.diskUsedPct}%"
+                                "disk ${m.diskUsedPct}%" +
+                                if (staleSec > 90) " · ${staleSec}d lalu" else ""
                             else -> m.error ?: "Offline"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
+                }
+                liveExtras[server.id]?.let { live ->
+                    if (live.historyCpu.size >= 2) {
+                        val sparkColor = MaterialTheme.colorScheme.primary
+                        Canvas(Modifier.size(width = 56.dp, height = 28.dp)) {
+                            val values = live.historyCpu.takeLast(40)
+                            val stepX = size.width / (values.size - 1)
+                            var prev: Offset? = null
+                            values.forEachIndexed { i, v ->
+                                val point = Offset(i * stepX,
+                                    size.height * (1f - (v / 100.0)
+                                        .coerceIn(0.0, 1.0).toFloat()))
+                                prev?.let {
+                                    drawLine(sparkColor, it, point,
+                                        strokeWidth = 2.5f)
+                                }
+                                prev = point
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                    }
                 }
                 if (m != null && m.online) {
                     Column(horizontalAlignment = Alignment.End) {
@@ -777,7 +818,7 @@ class MainActivity : ComponentActivity() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
-                items(servers, key = { it.id }) { server ->
+                items(sortedServers(), key = { it.id }) { server ->
                     ServerCard(server, results[server.id]) { onOpen(server.id) }
                 }
             }
@@ -887,6 +928,34 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun DetailScreen(server: ServerConfig, m: Metrics?) {
+        var actionOutput by remember { mutableStateOf<String?>(null) }
+        var confirmRestart by remember { mutableStateOf<String?>(null) }
+        fun runAction(kind: String, service: String) {
+            actionOutput = "Menjalankan…"
+            Thread {
+                val out = SshClient.action(this, server, kind, service)
+                mainHandler.post { actionOutput = out }
+            }.start()
+        }
+        confirmRestart?.let { service ->
+            AlertDialog(
+                onDismissRequest = { confirmRestart = null },
+                title = { Text("Restart $service?") },
+                text = { Text("Service $service di ${server.name} akan " +
+                    "dimulai ulang. Layanan bisa terputus beberapa detik.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmRestart = null
+                        runAction("restart", service)
+                    }) { Text("Restart") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { confirmRestart = null }) {
+                        Text("Batal")
+                    }
+                }
+            )
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -908,6 +977,26 @@ class MainActivity : ComponentActivity() {
                         Spacer(Modifier.height(8.dp))
                         Text(server.role, style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val mutePrefs = getSharedPreferences("mute",
+                            Context.MODE_PRIVATE)
+                        var mutedUntil by remember {
+                            mutableStateOf(mutePrefs.getLong(server.id, 0))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        if (System.currentTimeMillis() < mutedUntil) {
+                            TextButton(onClick = {
+                                mutePrefs.edit().remove(server.id).apply()
+                                mutedUntil = 0
+                            }) { Text("Maintenance aktif · ketuk untuk akhiri") }
+                        } else {
+                            TextButton(onClick = {
+                                val until = System.currentTimeMillis() +
+                                    30 * 60 * 1000
+                                mutePrefs.edit().putLong(server.id, until)
+                                    .apply()
+                                mutedUntil = until
+                            }) { Text("Maintenance 30 menit (bisu alert)") }
+                        }
                         if (m != null && m.online) {
                             Spacer(Modifier.height(6.dp))
                             Text(Insights.forServer(server, m),
@@ -1002,10 +1091,37 @@ class MainActivity : ComponentActivity() {
                                     Text("Service", style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold)
                                     live.services.forEach { (name, active) ->
-                                        Text(if (active) "● $name — jalan" else "○ $name — BERHENTI",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (active) MaterialTheme.colorScheme.onSurface
-                                                else MaterialTheme.colorScheme.error)
+                                        Row(verticalAlignment =
+                                            Alignment.CenterVertically) {
+                                            Text(
+                                                if (active) "● $name — jalan"
+                                                else "○ $name — BERHENTI",
+                                                style = MaterialTheme.typography
+                                                    .bodyMedium,
+                                                color = if (active)
+                                                    MaterialTheme.colorScheme
+                                                        .onSurface
+                                                else MaterialTheme.colorScheme
+                                                    .error,
+                                                modifier = Modifier.weight(1f))
+                                            TextButton(onClick = {
+                                                runAction("log", name)
+                                            }) { Text("Log") }
+                                            TextButton(onClick = {
+                                                confirmRestart = name
+                                            }) { Text("Restart") }
+                                        }
+                                    }
+                                    actionOutput?.let { output ->
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(output,
+                                            style = MaterialTheme.typography
+                                                .bodySmall.copy(
+                                                    fontFamily = androidx.compose
+                                                        .ui.text.font.FontFamily
+                                                        .Monospace),
+                                            color = MaterialTheme.colorScheme
+                                                .onSurfaceVariant)
                                     }
                                 }
                                 if (live.topProcesses.isNotEmpty()) {

@@ -89,8 +89,15 @@ class RealtimeService : Service() {
                 onOffline = { id ->
                     if (id !in LiveState.offlineIds) {
                         LiveState.offlineIds = LiveState.offlineIds + id
-                        alert(id, "Server $id OFFLINE",
-                            "Heartbeat agent terlewat. Periksa daya dan jaringannya.")
+                        if (LiveState.offlineIds.size >= 3) {
+                            alert("group-offline",
+                                "${LiveState.offlineIds.size} server tidak terjangkau",
+                                "Kemungkinan koneksi atau Tailscale putus, " +
+                                    "bukan semua server mati.")
+                        } else {
+                            alert(id, "Server $id OFFLINE",
+                                "Heartbeat agent terlewat. Periksa daya dan jaringannya.")
+                        }
                     }
                     LiveState.extras = LiveState.extras - id
                     updateStatus()
@@ -168,6 +175,13 @@ class RealtimeService : Service() {
     }
 
     private fun alert(key: String, title: String, text: String) {
+        // Maintenance/mute per server: alert ditahan sampai waktunya lewat.
+        val serverId = key.substringBefore("/")
+            .removePrefix("web-").removePrefix("judol-")
+            .removePrefix("integrity-").removePrefix("cloak-")
+        val mutedUntil = getSharedPreferences("mute", MODE_PRIVATE)
+            .getLong(serverId, 0)
+        if (System.currentTimeMillis() < mutedUntil) return
         val open = PendingIntent.getActivity(
             this, key.hashCode(), Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
