@@ -8,8 +8,8 @@ import org.junit.Test
 
 class MonitorTest {
 
-    private val oracleOutput = """
-        oracle-batam-1
+    private val linuxOutput = """
+        server-uji
         0.52 1.04 1.08 1/537 2950155
         MemTotal:       12211396 kB
         MemAvailable:    9190432 kB
@@ -19,7 +19,7 @@ class MonitorTest {
     """.trimIndent()
 
     private val openWrtOutput = """
-        bumdes.net
+        router-uji
         0.14 0.10 0.09 1/277 30315
         MemTotal:        1844156 kB
         MemAvailable:     936956 kB
@@ -30,11 +30,11 @@ class MonitorTest {
 
     @Test
     fun parseLinux() {
-        val m = MetricsParser.parse(oracleOutput, latencyMs = 120, checkedAtMs = 1L)
+        val m = MetricsParser.parse(linuxOutput, latencyMs = 120, checkedAtMs = 1L)
         assertNotNull(m)
         m!!
         assertTrue(m.online)
-        assertEquals("oracle-batam-1", m.hostname)
+        assertEquals("server-uji", m.hostname)
         assertEquals(25, m.ramUsedPct)
         assertEquals(29, m.diskUsedPct)
         assertEquals(4, m.cores)
