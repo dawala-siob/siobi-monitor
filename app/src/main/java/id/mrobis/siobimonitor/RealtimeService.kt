@@ -30,6 +30,7 @@ object LiveState {
  */
 class RealtimeService : Service() {
     private var client: RealtimeClient? = null
+    private var clientUrl: String? = null
     private val downServices = mutableSetOf<String>()
     private val thresholdCount = mutableMapOf<String, Int>()
     private val thresholdAlerted = mutableSetOf<String>()
@@ -54,7 +55,14 @@ class RealtimeService : Service() {
         } else {
             startForeground(NOTIF_STATUS, notification)
         }
+        // Alamat/token berubah: buat ulang klien, jangan pakai yang lama.
+        if (client != null && clientUrl != backendUrl) {
+            client?.stop()
+            client = null
+            LiveState.connected = false
+        }
         if (client == null) {
+            clientUrl = backendUrl
             client = RealtimeClient(
                 backendUrl = backendUrl,
                 token = token,
