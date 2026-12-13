@@ -96,10 +96,10 @@ object SshClient {
             KeyManager.identities(context).forEachIndexed { index, (priv, pub) ->
                 jsch.addIdentity("siobi-monitor-$index", priv, pub, null)
             }
+            // TOFU: fingerprint host pertama disimpan; berubah = ditolak.
+            jsch.hostKeyRepository = TofuHostKeyRepository(context)
             session = jsch.getSession(server.user, server.host, 22)
-            // Jaringan Tailscale sudah terautentikasi WireGuard; alamat 100.x
-            // hanya bisa dijangkau perangkat Bos sendiri.
-            session.setConfig("StrictHostKeyChecking", "no")
+            session.setConfig("StrictHostKeyChecking", "yes")
             session.setConfig("PreferredAuthentications", "publickey")
             // Algoritma yang diterima OpenSSH dan Dropbear sekaligus.
             // Host key ed25519 sengaja tidak ditawarkan: verifikasinya tidak
@@ -185,4 +185,36 @@ object SshClient {
             else -> e.message ?: "Gagal terhubung."
         }
     }
+}
+
+/** Trust On First Use: host key pertama dipercaya dan disimpan di HP;
+ *  koneksi berikutnya wajib cocok, perubahan ditolak (anti MITM). */
+private class TofuHostKeyRepository(
+    private val context: Context
+) : com.jcraft.jsch.HostKeyRepository {
+    private val prefs = context.getSharedPreferences(
+        "hostkeys", Context.MODE_PRIVATE)
+
+    override fun check(host: String, key: ByteArray): Int {
+        val fingerprint = android.util.Base64.encodeToString(
+            java.security.MessageDigest.getInstance("SHA-256").digest(key),
+            android.util.Base64.NO_WRAP)
+        val stored = prefs.getString(host, null)
+        return when {
+            stored == null -> {
+                prefs.edit().putString(host, fingerprint).apply()
+                com.jcraft.jsch.HostKeyRepository.OK
+            }
+            stored == fingerprint -> com.jcraft.jsch.HostKeyRepository.OK
+            else -> com.jcraft.jsch.HostKeyRepository.CHANGED
+        }
+    }
+
+    override fun add(hostkey: com.jcraft.jsch.HostKey, ui: com.jcraft.jsch.UserInfo?) {}
+    override fun remove(host: String, type: String) {}
+    override fun remove(host: String, type: String, key: ByteArray) {}
+    override fun getHostKey(): Array<com.jcraft.jsch.HostKey> = emptyArray()
+    override fun getHostKey(host: String, type: String):
+        Array<com.jcraft.jsch.HostKey> = emptyArray()
+    override fun getKnownHostsRepositoryID(): String = "siobi-tofu"
 }

@@ -52,13 +52,13 @@ type pairRequest struct {
 type hub struct {
 	mu      sync.Mutex
 	servers map[string]*ServerState
-	clients map[net.Conn]bool
+	clients map[net.Conn]*sync.Mutex
 	pairs   map[string]*pairRequest
 	tokens  map[string]string // token -> device
 }
 
 var (
-	h          = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]bool{},
+	h          = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]*sync.Mutex{},
 		pairs: map[string]*pairRequest{}, tokens: map[string]string{}}
 	agentToken string
 	dataDir    string
@@ -312,13 +312,21 @@ func (h *hub) snapshot() []ServerState {
 func (h *hub) broadcast(v any) {
 	raw, _ := json.Marshal(v)
 	h.mu.Lock()
-	conns := make([]net.Conn, 0, len(h.clients))
-	for c := range h.clients {
-		conns = append(conns, c)
+	type target struct {
+		conn net.Conn
+		mu   *sync.Mutex
+	}
+	targets := make([]target, 0, len(h.clients))
+	for c, m := range h.clients {
+		targets = append(targets, target{c, m})
 	}
 	h.mu.Unlock()
-	for _, c := range conns {
-		if err := wsWriteText(c, raw); err != nil {
+	for _, t := range targets {
+		c := t.conn
+		t.mu.Lock()
+		err := wsWriteText(c, raw)
+		t.mu.Unlock()
+		if err != nil {
 			h.mu.Lock()
 			delete(h.clients, c)
 			h.mu.Unlock()
@@ -353,7 +361,7 @@ func handleWS(w http.ResponseWriter, r *http.Request) {
 	rw.Flush()
 
 	h.mu.Lock()
-	h.clients[conn] = true
+	h.clients[conn] = &sync.Mutex{}
 	h.mu.Unlock()
 	snap, _ := json.Marshal(map[string]any{
 		"type": "snapshot", "servers": h.snapshot()})

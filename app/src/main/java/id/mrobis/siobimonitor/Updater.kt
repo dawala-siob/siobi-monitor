@@ -59,6 +59,11 @@ object Updater {
                         }
                     }
                 }
+                if (!verifySignature(context, target)) {
+                    target.delete()
+                    onDone(null, "Tanda tangan APK pembaruan tidak cocok; dibatalkan.")
+                    return@Thread
+                }
                 onDone(target, null)
             } catch (e: Exception) {
                 onDone(null, "Unduhan pembaruan gagal: ${e.message}")
@@ -114,4 +119,22 @@ object Updater {
 
     private fun httpGetText(url: String): String =
         openConnection(url).inputStream.bufferedReader().use { it.readText() }
+
+    /** Pastikan sertifikat penandatangan APK baru sama dengan yang terpasang. */
+    private fun verifySignature(context: Context, apk: File): Boolean {
+        return try {
+            val pm = context.packageManager
+            val flags = android.content.pm.PackageManager
+                .GET_SIGNING_CERTIFICATES
+            val installed = pm.getPackageInfo(context.packageName, flags)
+                .signingInfo?.apkContentsSigners
+                ?.map { it.toByteArray().contentHashCode() }?.toSet()
+            val archive = pm.getPackageArchiveInfo(apk.absolutePath, flags)
+                ?.signingInfo?.apkContentsSigners
+                ?.map { it.toByteArray().contentHashCode() }?.toSet()
+            !installed.isNullOrEmpty() && installed == archive
+        } catch (e: Exception) {
+            false
+        }
+    }
 }
