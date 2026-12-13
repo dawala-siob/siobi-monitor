@@ -1,0 +1,1834 @@
+package id.mrobis.siobimonitor
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.Executors
+import kotlin.math.roundToInt
+
+// Token desain Material 3 Expressive, warna brand mrobis Studio (teal + ungu).
+// Warna dipakai lewat peran (primary, surfaceContainer, onSurfaceVariant, ...),
+// bukan hex acak di tiap komponen.
+
+private val DarkScheme = darkColorScheme(
+    primary = Color(0xFF4FD8B4),
+    onPrimary = Color(0xFF00382A),
+    primaryContainer = Color(0xFF00513E),
+    onPrimaryContainer = Color(0xFFB9F2DF),
+    secondary = Color(0xFFB8C7DB),
+    onSecondary = Color(0xFF22303F),
+    secondaryContainer = Color(0xFF35485E),
+    onSecondaryContainer = Color(0xFFD6E4F5),
+    tertiary = Color(0xFFD0BCFF),
+    onTertiary = Color(0xFF381E72),
+    tertiaryContainer = Color(0xFF4F378B),
+    onTertiaryContainer = Color(0xFFEADDFF),
+    error = Color(0xFFFFB4AB),
+    onError = Color(0xFF690005),
+    errorContainer = Color(0xFF5C1D18),
+    onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF0F141A),
+    onBackground = Color(0xFFE2E8F0),
+    surface = Color(0xFF0F141A),
+    onSurface = Color(0xFFE2E8F0),
+    surfaceVariant = Color(0xFF242F3D),
+    onSurfaceVariant = Color(0xFFA7B4C2),
+    surfaceContainerLowest = Color(0xFF0A0E13),
+    surfaceContainerLow = Color(0xFF151C24),
+    surfaceContainer = Color(0xFF1A232E),
+    surfaceContainerHigh = Color(0xFF242F3D),
+    surfaceContainerHighest = Color(0xFF2F3C4D),
+    outline = Color(0xFF8494A7),
+    outlineVariant = Color(0xFF2A3542)
+)
+
+private val LightScheme = lightColorScheme(
+    primary = Color(0xFF006B54),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFF9CF2D8),
+    onPrimaryContainer = Color(0xFF002117),
+    secondary = Color(0xFF4C6076),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFD6E4F5),
+    onSecondaryContainer = Color(0xFF0E1D2C),
+    tertiary = Color(0xFF6750A4),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFEADDFF),
+    onTertiaryContainer = Color(0xFF21005D),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+    background = Color(0xFFF4F7FA),
+    onBackground = Color(0xFF161D24),
+    surface = Color(0xFFF4F7FA),
+    onSurface = Color(0xFF161D24),
+    surfaceVariant = Color(0xFFDCE4ED),
+    onSurfaceVariant = Color(0xFF414C58),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFEDF2F7),
+    surfaceContainer = Color(0xFFE7EEF5),
+    surfaceContainerHigh = Color(0xFFE0E9F2),
+    surfaceContainerHighest = Color(0xFFD9E3EE),
+    outline = Color(0xFF717D8C),
+    outlineVariant = Color(0xFFC2CDD9)
+)
+
+private enum class Tab { HOME, SERVERS, SETTINGS }
+private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME }
+
+class MainActivity : ComponentActivity() {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val executor = Executors.newFixedThreadPool(6)
+
+    private var results by mutableStateOf<Map<String, Metrics>>(emptyMap())
+    private var refreshing by mutableStateOf(false)
+    private var lastUpdatedMs by mutableStateOf(0L)
+    private var hasRsa by mutableStateOf(false)
+    private var hasLegacy by mutableStateOf(false)
+    private var publicKey by mutableStateOf<String?>(null)
+    private var updateInfo by mutableStateOf<UpdateInfo?>(null)
+    private var updateStatus by mutableStateOf("Belum diperiksa")
+    private var downloading by mutableStateOf(false)
+    private var servers by mutableStateOf<List<ServerConfig>>(Servers.all)
+    private var liveExtras by mutableStateOf<Map<String, LiveExtra>>(emptyMap())
+    private var realtimeConnected by mutableStateOf(false)
+    private var realtimePaired by mutableStateOf(false)
+    private var pairingCode by mutableStateOf<String?>(null)
+    private var realtimeClient: RealtimeClient? = null
+
+    private val autoRefresh = object : Runnable {
+        override fun run() {
+            refresh()
+            mainHandler.postDelayed(this, 60_000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        results = SeedData.metrics()
+        servers = loadServers()
+        reloadKeyState()
+        startRealtime()
+        setContent {
+            val dark = isSystemInDarkTheme()
+            MaterialTheme(colorScheme = if (dark) DarkScheme else LightScheme) {
+                AppRoot()
+            }
+        }
+        checkUpdate(silent = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        mainHandler.removeCallbacks(autoRefresh)
+        mainHandler.post(autoRefresh)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        mainHandler.removeCallbacks(autoRefresh)
+    }
+
+    private fun reloadKeyState() {
+        hasRsa = KeyManager.hasRsaKey(this)
+        hasLegacy = KeyManager.hasLegacyKey(this)
+        publicKey = KeyManager.publicKeyText(this)
+    }
+
+    private fun refresh() {
+        if (refreshing) return
+        if (!KeyManager.hasKey(this)) return
+        refreshing = true
+        val collected = HashMap<String, Metrics>()
+        var remaining = servers.size
+        for (server in servers) {
+            executor.execute {
+                val metrics = try {
+                    SshClient.fetch(this, server)
+                } catch (e: Exception) {
+                    Metrics(online = false, error = e.message ?: "Gagal terhubung",
+                        checkedAtMs = System.currentTimeMillis())
+                }
+                synchronized(collected) {
+                    collected[server.id] = metrics
+                    remaining--
+                    if (remaining == 0) {
+                        val snapshot = HashMap(collected)
+                        mainHandler.post {
+                            results = snapshot
+                            refreshing = false
+                            lastUpdatedMs = System.currentTimeMillis()
+                            recordHistory(snapshot)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun recordHistory(snapshot: Map<String, Metrics>) {
+        val prefs = getSharedPreferences("history", Context.MODE_PRIVATE)
+        val editor = prefs.edit()
+        for ((id, m) in snapshot) {
+            if (!m.online) continue
+            val old = prefs.getString(id, "") ?: ""
+            val points = (old.split(",").filter { it.isNotBlank() } + m.healthScore.toString())
+                .takeLast(40)
+            editor.putString(id, points.joinToString(","))
+        }
+        editor.apply()
+    }
+
+    private fun historyFor(id: String): List<Int> {
+        val raw = getSharedPreferences("history", Context.MODE_PRIVATE).getString(id, "") ?: ""
+        return raw.split(",").mapNotNull { it.trim().toIntOrNull() }
+    }
+
+    private fun copyToClipboard(label: String, text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, "Tersalin", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun generateRsa() {
+        Toast.makeText(this, "Membuat kunci RSA…", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            try {
+                val pub = KeyManager.generateRsa(this)
+                mainHandler.post {
+                    reloadKeyState()
+                    copyToClipboard("Kunci publik Siobi Monitor", pub)
+                    Toast.makeText(this, "Kunci RSA dibuat dan tersalin. Kirim ke BOA.",
+                        Toast.LENGTH_LONG).show()
+                    refresh()
+                }
+            } catch (e: Exception) {
+                mainHandler.post {
+                    Toast.makeText(this, "Gagal membuat kunci: ${e.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun deleteLegacy() {
+        KeyManager.deleteLegacyKey(this)
+        reloadKeyState()
+        Toast.makeText(this, "Kunci lama dihapus", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun checkUpdate(silent: Boolean) {
+        if (!silent) updateStatus = "Memeriksa pembaruan…"
+        Updater.check { info, error ->
+            mainHandler.post {
+                when {
+                    info != null && info.versionCode > Updater.currentVersionCode(this) -> {
+                        updateInfo = info
+                        updateStatus = "Versi ${info.versionName} tersedia"
+                    }
+                    info != null -> {
+                        updateInfo = null
+                        updateStatus = "Sudah versi terbaru"
+                    }
+                    !silent -> updateStatus = error ?: "Gagal memeriksa pembaruan"
+                }
+            }
+        }
+    }
+
+    private fun startUpdate() {
+        val info = updateInfo ?: return
+        if (downloading) return
+        downloading = true
+        updateStatus = "Mengunduh versi ${info.versionName}…"
+        Updater.download(this, info,
+            onProgress = { pct ->
+                mainHandler.post { updateStatus = "Mengunduh… $pct%" }
+            },
+            onDone = { file, error ->
+                mainHandler.post {
+                    downloading = false
+                    updateStatus = error ?: "Unduhan selesai, membuka pemasang…"
+                    if (file != null) Updater.install(this)
+                }
+            })
+    }
+
+    private fun subtitleLine(): String {
+        val online = results.values.count { it.online }
+        val time = if (lastUpdatedMs > 0)
+            SimpleDateFormat("HH:mm", Locale("id")).format(Date(lastUpdatedMs))
+        else "data contoh"
+        return "$online dari ${servers.size} server online · $time"
+    }
+
+    // Kerangka: top app bar + navigation bar 3 tujuan + konten.
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun AppRoot() {
+        var tab by remember { mutableStateOf(Tab.HOME) }
+        var detailId by remember { mutableStateOf<String?>(null) }
+        var settingsPage by remember { mutableStateOf(SettingsPage.NONE) }
+        LaunchedEffect(LiveState.metrics, LiveState.extras,
+            LiveState.connected, LiveState.offlineIds) {
+            if (LiveState.metrics.isNotEmpty()) {
+                results = results + LiveState.metrics
+            }
+            liveExtras = LiveState.extras
+            realtimeConnected = LiveState.connected
+            LiveState.offlineIds.forEach { id ->
+                results[id]?.let { old ->
+                    if (old.online) {
+                        results = results + (id to old.copy(
+                            online = false,
+                            error = "Agent berhenti mengirim heartbeat. " +
+                                "Server kemungkinan mati atau jaringannya putus."))
+                    }
+                }
+            }
+        }
+
+        val inDetail = detailId != null
+        val inSettingsSub = settingsPage != SettingsPage.NONE
+
+        BackHandler(enabled = inDetail || inSettingsSub) {
+            if (inDetail) detailId = null else settingsPage = SettingsPage.NONE
+        }
+
+        val title = when {
+            inDetail -> servers.firstOrNull { it.id == detailId }?.name ?: "Server"
+            settingsPage == SettingsPage.KEY -> "Kunci SSH"
+            settingsPage == SettingsPage.UPDATE -> "Pembaruan"
+            settingsPage == SettingsPage.ABOUT -> "Tentang"
+            settingsPage == SettingsPage.SERVERS -> "Kelola Server"
+            settingsPage == SettingsPage.REALTIME -> "Realtime"
+            tab == Tab.HOME -> "Siobi Monitor"
+            tab == Tab.SERVERS -> "Server"
+            else -> "Pengaturan"
+        }
+
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(title, style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold)
+                            if (!inDetail && !inSettingsSub && tab == Tab.HOME) {
+                                Text(subtitleLine(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        if (inDetail || inSettingsSub) {
+                            IconButton(onClick = {
+                                if (inDetail) detailId = null
+                                else settingsPage = SettingsPage.NONE
+                            }) {
+                                Icon(painterResource(R.drawable.ic_arrow_back), "Kembali")
+                            }
+                        }
+                    },
+                    actions = {
+                        if (!inDetail && !inSettingsSub && tab != Tab.SETTINGS) {
+                            if (refreshing) {
+                                CircularProgressIndicator(
+                                    Modifier.size(22.dp), strokeWidth = 2.5.dp)
+                                Spacer(Modifier.width(14.dp))
+                            } else {
+                                IconButton(onClick = { refresh() }) {
+                                    Icon(painterResource(R.drawable.ic_refresh),
+                                        "Perbarui data")
+                                }
+                            }
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                )
+            },
+            bottomBar = {
+                if (!inDetail && !inSettingsSub) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    ) {
+                        NavigationBarItem(
+                            selected = tab == Tab.HOME,
+                            onClick = { tab = Tab.HOME },
+                            icon = { Icon(painterResource(R.drawable.ic_home), null) },
+                            label = { Text("Beranda") }
+                        )
+                        NavigationBarItem(
+                            selected = tab == Tab.SERVERS,
+                            onClick = { tab = Tab.SERVERS },
+                            icon = { Icon(painterResource(R.drawable.ic_server), null) },
+                            label = { Text("Server") }
+                        )
+                        NavigationBarItem(
+                            selected = tab == Tab.SETTINGS,
+                            onClick = { tab = Tab.SETTINGS },
+                            icon = { Icon(painterResource(R.drawable.ic_settings), null) },
+                            label = { Text("Pengaturan") }
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            Box(
+                Modifier.fillMaxSize().padding(padding),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(Modifier.fillMaxSize().widthIn(max = 640.dp)) {
+                    AnimatedContent(
+                        targetState = Triple(tab, detailId, settingsPage),
+                        transitionSpec = {
+                            (fadeIn() + slideInHorizontally { it / 12 }) togetherWith
+                                (fadeOut() + slideOutHorizontally { -it / 12 })
+                        },
+                        label = "layar"
+                    ) { (t, d, s) ->
+                        when {
+                            d != null && servers.any { it.id == d } -> DetailScreen(
+                                servers.first { it.id == d }, results[d])
+                            s == SettingsPage.KEY -> KeyScreen()
+                            s == SettingsPage.UPDATE -> UpdateScreen()
+                            s == SettingsPage.ABOUT -> AboutScreen()
+                            s == SettingsPage.SERVERS -> ManageServersScreen()
+                            s == SettingsPage.REALTIME -> RealtimeScreen()
+                            t == Tab.HOME -> HomeScreen { detailId = it }
+                            t == Tab.SERVERS -> ServersScreen { detailId = it }
+                            else -> SettingsScreen { settingsPage = it }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Beranda: satu metrik hero, peringatan bila ada, lalu daftar server.
+    // -----------------------------------------------------------------------
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun HomeScreen(onOpen: (String) -> Unit) {
+        val online = servers.mapNotNull { results[it.id] }.filter { it.online }
+        val avgScore = if (online.isEmpty()) 0
+            else online.map { it.healthScore }.average().roundToInt()
+        val attention = servers.filter { s ->
+            val m = results[s.id]
+            m == null || !m.online || m.healthScore < 85
+        }
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }) {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                item { HeroCard(avgScore, online.size) }
+                if (!hasRsa) {
+                    item {
+                        NoticeCard(
+                            title = "Kunci RSA belum dibuat",
+                            body = "Router OpenWrt hanya menerima kunci RSA. " +
+                                "Buat di Pengaturan → Kunci SSH, lalu kirim kunci " +
+                                "publiknya ke BOA untuk dipasang.",
+                            actionLabel = null
+                        )
+                    }
+                }
+                if (attention.isNotEmpty() && lastUpdatedMs > 0) {
+                    item {
+                        NoticeCard(
+                            title = "Perlu perhatian",
+                            body = attention.joinToString(" · ") { s ->
+                                val m = results[s.id]
+                                if (m == null || !m.online) "${s.name} offline"
+                                else "${s.name} skor ${m.healthScore}"
+                            },
+                            actionLabel = null
+                        )
+                    }
+                }
+                item {
+                    Text("Semua server",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+                }
+                items(servers, key = { it.id }) { server ->
+                    ServerRow(server, results[server.id]) { onOpen(server.id) }
+                }
+                item {
+                    Text(
+                        if (lastUpdatedMs > 0)
+                            "Tarik ke bawah untuk memperbarui · otomatis tiap 60 detik"
+                        else
+                            "Menampilkan data contoh 13 Des 2026 20:12 WIB, " +
+                                "bukan data langsung",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun HeroCard(avgScore: Int, onlineCount: Int) {
+        val scheme = MaterialTheme.colorScheme
+        Card(
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(scheme.primaryContainer, scheme.tertiaryContainer)
+                        )
+                    )
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ScoreRing(avgScore, 92.dp, scheme.onPrimaryContainer)
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Kesehatan rata-rata",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
+                        Text(
+                            when {
+                                onlineCount == 0 -> "Belum ada data"
+                                avgScore >= 85 -> "Semua sehat"
+                                avgScore >= 65 -> "Perlu dipantau"
+                                else -> "Ada yang kritis"
+                            },
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.onPrimaryContainer
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(Insights.global(results),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.85f))
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ScoreRing(score: Int, size: androidx.compose.ui.unit.Dp, color: Color) {
+        val track = color.copy(alpha = 0.18f)
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = size.toPx() * 0.09f
+                drawArc(track, -90f, 360f, false,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = androidx.compose.ui.geometry.Size(
+                        this.size.width - stroke, this.size.height - stroke),
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(color, -90f, 360f * score / 100f, false,
+                    topLeft = Offset(stroke / 2, stroke / 2),
+                    size = androidx.compose.ui.geometry.Size(
+                        this.size.width - stroke, this.size.height - stroke),
+                    style = Stroke(stroke, cap = StrokeCap.Round))
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(score.toString(),
+                    fontSize = (size.value * 0.34f).sp,
+                    fontWeight = FontWeight.Bold, color = color)
+                Text("dari 100", style = MaterialTheme.typography.labelSmall,
+                    color = color.copy(alpha = 0.75f))
+            }
+        }
+    }
+
+    @Composable
+    private fun NoticeCard(title: String, body: String, actionLabel: String?) {
+        val scheme = MaterialTheme.colorScheme
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = scheme.errorContainer)
+        ) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+                Icon(painterResource(R.drawable.ic_warning), null,
+                    tint = scheme.onErrorContainer, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold, color = scheme.onErrorContainer)
+                    Spacer(Modifier.height(2.dp))
+                    Text(body, style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onErrorContainer.copy(alpha = 0.9f))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun statusColor(m: Metrics?): Color {
+        val scheme = MaterialTheme.colorScheme
+        return when {
+            m == null || !m.online -> scheme.error
+            m.healthScore >= 85 -> scheme.primary
+            m.healthScore >= 65 -> Color(0xFFE0A93E)
+            else -> scheme.error
+        }
+    }
+
+    @Composable
+    private fun ServerAvatar(server: ServerConfig, m: Metrics?) {
+        Box {
+            Surface(
+                shape = CircleShape,
+                color = Color(server.accent).copy(alpha = 0.18f),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(server.name.take(1),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(server.accent))
+                }
+            }
+            Box(
+                Modifier
+                    .size(13.dp)
+                    .align(Alignment.BottomEnd)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(2.dp)
+                    .clip(CircleShape)
+                    .background(statusColor(m))
+            )
+        }
+    }
+
+    @Composable
+    private fun ServerRow(server: ServerConfig, m: Metrics?, onClick: () -> Unit) {
+        Card(
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth().clickable { onClick() }
+        ) {
+            Row(
+                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ServerAvatar(server, m)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(server.name, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(
+                        when {
+                            m == null -> server.role
+                            m.online -> "${server.role} · RAM ${m.ramUsedPct}% · " +
+                                "disk ${m.diskUsedPct}%"
+                            else -> m.error ?: "Offline"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (m != null && m.online) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(m.healthScore.toString(),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold, color = statusColor(m))
+                        Text(m.statusLabel, style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                }
+                Icon(painterResource(R.drawable.ic_chevron_right), null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Tab Server: kartu lengkap dengan bar metrik.
+    // -----------------------------------------------------------------------
+
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Composable
+    private fun ServersScreen(onOpen: (String) -> Unit) {
+        PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refresh() }) {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(servers, key = { it.id }) { server ->
+                    ServerCard(server, results[server.id]) { onOpen(server.id) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ServerCard(server: ServerConfig, m: Metrics?, onClick: () -> Unit) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+            modifier = Modifier.fillMaxWidth().clickable { onClick() }
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ServerAvatar(server, m)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(server.name, style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Text(server.role, style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    StatusChip(m)
+                }
+                Spacer(Modifier.height(14.dp))
+                if (m != null && m.online) {
+                    MetricBar("RAM", m.ramUsedPct,
+                        "${Insights.formatGb(m.ramTotalKb - m.ramAvailableKb)} / " +
+                            Insights.formatGb(m.ramTotalKb))
+                    Spacer(Modifier.height(10.dp))
+                    MetricBar("Disk", m.diskUsedPct,
+                        "${Insights.formatGb(m.diskUsedKb)} / " +
+                            Insights.formatGb(m.diskTotalKb))
+                    Spacer(Modifier.height(10.dp))
+                    MetricBar("Beban CPU",
+                        (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
+                        "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Uptime ${Insights.formatUptime(m.uptimeSec)} · " +
+                            "latensi ${m.latencyMs} ms",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(m?.error ?: "Belum ada data",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun StatusChip(m: Metrics?) {
+        val color = statusColor(m)
+        Surface(shape = RoundedCornerShape(50), color = color.copy(alpha = 0.15f)) {
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (m != null && m.online) "${m.healthScore} · ${m.statusLabel}"
+                    else "Offline",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold, color = color
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun MetricBar(label: String, pct: Int, detail: String) {
+        val scheme = MaterialTheme.colorScheme
+        val color = when {
+            pct >= 90 -> scheme.error
+            pct >= 75 -> Color(0xFFE0A93E)
+            else -> scheme.primary
+        }
+        Column {
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.weight(1f))
+                Text("$pct% · $detail", style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(5.dp))
+            LinearProgressIndicator(
+                progress = { pct.coerceIn(0, 100) / 100f },
+                modifier = Modifier.fillMaxWidth().height(8.dp)
+                    .clip(RoundedCornerShape(50)),
+                color = color,
+                trackColor = scheme.surfaceContainerHighest,
+                strokeCap = StrokeCap.Round
+            )
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Detail server.
+    // -----------------------------------------------------------------------
+
+    @Composable
+    private fun DetailScreen(server: ServerConfig, m: Metrics?) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        ScoreRing(m?.healthScore ?: 0, 128.dp, statusColor(m))
+                        Spacer(Modifier.height(10.dp))
+                        StatusChip(m)
+                        Spacer(Modifier.height(8.dp))
+                        Text(server.role, style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (m != null && m.online) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(Insights.forServer(server, m),
+                                style = MaterialTheme.typography.bodyMedium)
+                        } else if (m?.error != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(m.error, style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            if (m != null && m.online) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(18.dp)) {
+                            Text("Pemakaian", style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(14.dp))
+                            MetricBar("RAM", m.ramUsedPct,
+                                "${Insights.formatGb(m.ramTotalKb - m.ramAvailableKb)} / " +
+                                    Insights.formatGb(m.ramTotalKb))
+                            Spacer(Modifier.height(12.dp))
+                            MetricBar("Disk", m.diskUsedPct,
+                                "${Insights.formatGb(m.diskUsedKb)} / " +
+                                    Insights.formatGb(m.diskTotalKb))
+                            Spacer(Modifier.height(12.dp))
+                            MetricBar("Beban CPU",
+                                (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
+                                "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
+                        }
+                    }
+                }
+                liveExtras[server.id]?.let { live ->
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(24.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                        ) {
+                            Column(Modifier.padding(18.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Realtime dari agent",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.width(8.dp))
+                                    AssistChip(onClick = {}, label = { Text("LIVE") })
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                MetricBar("CPU", live.cpuPercent.roundToInt().coerceIn(0, 100),
+                                    String.format(Locale.US, "%.1f%%", live.cpuPercent))
+                                if (live.historyCpu.size >= 2) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Riwayat 1 jam — CPU (hijau) · RAM (ungu)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold)
+                                    Spacer(Modifier.height(6.dp))
+                                    val cpuColor = MaterialTheme.colorScheme.primary
+                                    val ramColor = MaterialTheme.colorScheme.tertiary
+                                    Canvas(Modifier.fillMaxWidth().height(90.dp)) {
+                                        fun line(values: List<Double>, color: Color) {
+                                            if (values.size < 2) return
+                                            val stepX = size.width / (values.size - 1)
+                                            var prev: Offset? = null
+                                            values.forEachIndexed { i, v ->
+                                                val point = Offset(
+                                                    i * stepX,
+                                                    size.height * (1f - (v / 100.0)
+                                                        .coerceIn(0.0, 1.0).toFloat()))
+                                                prev?.let {
+                                                    drawLine(color, it, point,
+                                                        strokeWidth = 3f)
+                                                }
+                                                prev = point
+                                            }
+                                        }
+                                        line(live.historyRam, ramColor)
+                                        line(live.historyCpu, cpuColor)
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text("Jaringan  ↓ ${RealtimeParser.formatBps(live.netRxBps)}" +
+                                    "   ↑ ${RealtimeParser.formatBps(live.netTxBps)}" +
+                                    if (live.tempC > 0) "   ·   Suhu ${live.tempC.roundToInt()}°C" else "",
+                                    style = MaterialTheme.typography.bodyMedium)
+                                if (live.services.isNotEmpty()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Service", style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold)
+                                    live.services.forEach { (name, active) ->
+                                        Text(if (active) "● $name — jalan" else "○ $name — BERHENTI",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (active) MaterialTheme.colorScheme.onSurface
+                                                else MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                                if (live.topProcesses.isNotEmpty()) {
+                                    Spacer(Modifier.height(12.dp))
+                                    Text("Proses teratas (RAM)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold)
+                                    live.topProcesses.forEach { (name, rssMb) ->
+                                        Text("$name — ${rssMb.roundToInt()} MB",
+                                            style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                item {
+                    val history = historyFor(server.id)
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(18.dp)) {
+                            Text("Riwayat skor", style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            if (history.size >= 2) {
+                                Sparkline(history, statusColor(m))
+                                Text("${history.size} pemeriksaan terakhir · " +
+                                    "terendah ${history.min()} · tertinggi ${history.max()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                Text("Riwayat terkumpul setiap pemeriksaan. " +
+                                    "Buka lagi nanti untuk melihat trennya.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                item {
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(vertical = 6.dp)) {
+                            InfoRow("Hostname", m.hostname.ifBlank { "-" })
+                            InfoRow("Alamat Tailscale", "${server.user}@${server.host}")
+                            InfoRow("Load 1 / 5 / 15 menit",
+                                "${Insights.formatLoad(m.load1)} / " +
+                                    "${Insights.formatLoad(m.load5)} / " +
+                                    "${Insights.formatLoad(m.load15)}")
+                            InfoRow("Uptime", Insights.formatUptime(m.uptimeSec))
+                            InfoRow("Latensi SSH", "${m.latencyMs} ms")
+                            InfoRow("Terakhir diperiksa",
+                                if (m.isSeed) "Data contoh"
+                                else SimpleDateFormat("HH:mm:ss", Locale("id"))
+                                    .format(Date(m.checkedAtMs)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun InfoRow(label: String, value: String) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f))
+            Text(value, style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium)
+        }
+    }
+
+    @Composable
+    private fun Sparkline(points: List<Int>, color: Color) {
+        val fill = color.copy(alpha = 0.14f)
+        Canvas(Modifier.fillMaxWidth().height(72.dp)) {
+            val minV = (points.min() - 5).coerceAtLeast(0).toFloat()
+            val maxV = (points.max() + 5).coerceAtMost(100).toFloat()
+            val range = (maxV - minV).coerceAtLeast(1f)
+            val stepX = size.width / (points.size - 1).coerceAtLeast(1)
+            fun y(v: Int) = size.height - (v - minV) / range * size.height
+            val line = Path()
+            points.forEachIndexed { i, v ->
+                val x = i * stepX
+                if (i == 0) line.moveTo(x, y(v)) else line.lineTo(x, y(v))
+            }
+            val area = Path().apply {
+                addPath(line)
+                lineTo(size.width, size.height)
+                lineTo(0f, size.height)
+                close()
+            }
+            drawPath(area, fill)
+            drawPath(line, color, style = Stroke(3f, cap = StrokeCap.Round))
+            drawCircle(color, 5f, Offset(size.width, y(points.last())))
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Pengaturan: daftar berkelompok, tiap baris membuka sub-layar sendiri.
+    // -----------------------------------------------------------------------
+
+    @Composable
+    private fun SettingsScreen(onOpen: (SettingsPage) -> Unit) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                SettingsGroup {
+                    SettingsRow(
+                        icon = R.drawable.ic_server,
+                        title = "Kelola Server",
+                        subtitle = "${servers.size} server dipantau"
+                    ) { onOpen(SettingsPage.SERVERS) }
+                    HorizontalDivider(
+                        Modifier.padding(start = 72.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(
+                        icon = R.drawable.ic_refresh,
+                        title = "Realtime",
+                        subtitle = when {
+                            realtimeConnected -> "Terhubung · agent push tiap 5 detik"
+                            realtimePaired -> "Terdaftar · menyambung ulang…"
+                            else -> "Belum terhubung ke backend"
+                        }
+                    ) { onOpen(SettingsPage.REALTIME) }
+                }
+            }
+            item {
+                SettingsGroup {
+                    SettingsRow(
+                        icon = R.drawable.ic_key,
+                        title = "Kunci SSH",
+                        subtitle = when {
+                            hasRsa -> "RSA aktif · siap untuk semua server"
+                            hasLegacy -> "Kunci lama aktif · buat RSA untuk semua server"
+                            else -> "Belum dibuat"
+                        }
+                    ) { onOpen(SettingsPage.KEY) }
+                }
+            }
+            item {
+                SettingsGroup {
+                    SettingsRow(
+                        icon = R.drawable.ic_update,
+                        title = "Pembaruan",
+                        subtitle = updateInfo?.let { "Versi ${it.versionName} tersedia" }
+                            ?: "Versi ${versionName()} terpasang"
+                    ) { onOpen(SettingsPage.UPDATE) }
+                    HorizontalDivider(
+                        Modifier.padding(start = 72.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(
+                        icon = R.drawable.ic_info,
+                        title = "Tentang",
+                        subtitle = "Siobi Monitor · mrobis Studio"
+                    ) { onOpen(SettingsPage.ABOUT) }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SettingsGroup(content: @Composable () -> Unit) {
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(Modifier.padding(vertical = 6.dp)) { content() }
+        }
+    }
+
+    @Composable
+    private fun SettingsRow(
+        icon: Int, title: String, subtitle: String, onClick: () -> Unit
+    ) {
+        ListItem(
+            headlineContent = {
+                Text(title, style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium)
+            },
+            supportingContent = {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            leadingContent = {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(painterResource(icon), null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(20.dp))
+                    }
+                }
+            },
+            trailingContent = {
+                Icon(painterResource(R.drawable.ic_chevron_right), null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            colors = ListItemDefaults.colors(
+                containerColor = Color.Transparent),
+            modifier = Modifier.clickable { onClick() }
+        )
+    }
+
+    @Composable
+    private fun KeyScreen() {
+        val scheme = MaterialTheme.colorScheme
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = scheme.surfaceContainerLow)
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(painterResource(R.drawable.ic_shield), null,
+                                tint = if (hasRsa) scheme.primary else scheme.error,
+                                modifier = Modifier.size(26.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    when {
+                                        hasRsa -> "Kunci RSA aktif"
+                                        hasLegacy -> "Kunci lama (ECDSA) aktif"
+                                        else -> "Belum ada kunci"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    when {
+                                        hasRsa -> "Diterima semua server, termasuk " +
+                                            "router OpenWrt."
+                                        hasLegacy -> "OpenWrt menolak kunci ECDSA. " +
+                                            "Buat kunci RSA agar semua server bisa dipantau."
+                                        else -> "Buat kunci RSA, lalu kirim kunci " +
+                                            "publiknya ke BOA untuk dipasang " +
+                                            "di server."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = scheme.onSurfaceVariant)
+                            }
+                        }
+                        val pub = publicKey
+                        if (pub != null) {
+                            Spacer(Modifier.height(16.dp))
+                            Text("Sidik jari", style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurfaceVariant)
+                            Text(SshFingerprint.of(pub) ?: "-",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Kunci publik", style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onSurfaceVariant)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = scheme.surfaceContainerHighest,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(pub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.padding(12.dp),
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            FilledTonalButton(
+                                onClick = { copyToClipboard("Kunci publik", pub) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(painterResource(R.drawable.ic_copy), null,
+                                    Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Salin kunci publik")
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = { generateRsa() },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(painterResource(R.drawable.ic_key), null,
+                                Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (hasRsa) "Buat ulang kunci RSA"
+                                 else "Buat kunci RSA")
+                        }
+                        if (hasRsa && hasLegacy) {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = { deleteLegacy() },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(painterResource(R.drawable.ic_delete), null,
+                                    Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Hapus kunci lama")
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text("Kunci privat dibuat dan disimpan hanya di HP ini, " +
+                            "tidak pernah dikirim ke mana pun. Yang dikirim ke BOA " +
+                            "hanya kunci publik di atas.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun UpdateScreen() {
+        val scheme = MaterialTheme.colorScheme
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = scheme.surfaceContainerLow)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = scheme.primaryContainer,
+                            modifier = Modifier.size(64.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.ic_update), null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(30.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text("Siobi Monitor ${versionName()}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(4.dp))
+                        Text(updateStatus, style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant)
+                        Spacer(Modifier.height(18.dp))
+                        if (updateInfo != null) {
+                            Button(
+                                onClick = { startUpdate() },
+                                enabled = !downloading,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (downloading) {
+                                    CircularProgressIndicator(
+                                        Modifier.size(18.dp), strokeWidth = 2.dp,
+                                        color = scheme.onPrimary)
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text("Perbarui ke versi ${updateInfo!!.versionName}")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        OutlinedButton(
+                            onClick = { checkUpdate(silent = false) },
+                            enabled = !downloading,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Periksa pembaruan") }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AboutScreen() {
+        val scheme = MaterialTheme.colorScheme
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = scheme.surfaceContainerLow)
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = scheme.primaryContainer,
+                            modifier = Modifier.size(72.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(painterResource(R.drawable.ic_server), null,
+                                    tint = scheme.onPrimaryContainer,
+                                    modifier = Modifier.size(36.dp))
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                        Text("Siobi Monitor",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold)
+                        Text("Versi ${versionName()} · mrobis Studio",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant)
+                        Spacer(Modifier.height(12.dp))
+                        Text("Memantau server Bos Obi langsung lewat SSH di " +
+                            "jaringan Tailscale. Semua perintah hanya-baca; " +
+                            "aplikasi ini tidak mengubah apa pun di server.",
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            item {
+                SettingsGroup {
+                    servers.forEachIndexed { index, server ->
+                        if (index > 0) {
+                            HorizontalDivider(
+                                Modifier.padding(start = 72.dp),
+                                color = scheme.outlineVariant)
+                        }
+                        ListItem(
+                            headlineContent = { Text(server.name) },
+                            supportingContent = {
+                                Text("${server.user}@${server.host}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onSurfaceVariant)
+                            },
+                            leadingContent = { ServerAvatar(server, results[server.id]) },
+                            colors = ListItemDefaults.colors(
+                                containerColor = Color.Transparent)
+                        )
+                    }
+                }
+            }
+            item {
+                Text("Pastikan Tailscale di HP ini terhubung agar server " +
+                    "dapat dijangkau.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Kelola server: daftar tersimpan di HP, bawaan enam server Bos.
+    // -----------------------------------------------------------------------
+
+    private fun loadServers(): List<ServerConfig> {
+        val raw = getSharedPreferences("servers", Context.MODE_PRIVATE)
+            .getString("list", null) ?: return Servers.all
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                ServerConfig(
+                    o.getString("id"), o.getString("name"), o.optString("role"),
+                    o.getString("host"), o.getString("user"), o.getInt("accent")
+                )
+            }
+        } catch (e: Exception) {
+            Servers.all
+        }
+    }
+
+    private fun persistServers() {
+        val arr = JSONArray()
+        for (server in servers) {
+            arr.put(JSONObject()
+                .put("id", server.id).put("name", server.name)
+                .put("role", server.role).put("host", server.host)
+                .put("user", server.user).put("accent", server.accent))
+        }
+        getSharedPreferences("servers", Context.MODE_PRIVATE).edit()
+            .putString("list", arr.toString()).apply()
+    }
+
+    private fun saveServer(config: ServerConfig, isNew: Boolean) {
+        servers = if (isNew) servers + config
+            else servers.map { if (it.id == config.id) config else it }
+        persistServers()
+        refresh()
+    }
+
+    private fun deleteServer(id: String) {
+        servers = servers.filter { it.id != id }
+        results = results - id
+        persistServers()
+    }
+
+    @Composable
+    private fun ManageServersScreen() {
+        var editing by remember { mutableStateOf<ServerConfig?>(null) }
+        var adding by remember { mutableStateOf(false) }
+        var deleting by remember { mutableStateOf<ServerConfig?>(null) }
+
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Text("Server yang dipantau lewat SSH di jaringan Tailscale. " +
+                    "Server baru memakai kunci RSA yang sama; pasang kunci " +
+                    "publik dari menu Kunci SSH ke server tersebut.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items(servers, key = { it.id }) { server ->
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    modifier = Modifier.fillMaxWidth().clickable { editing = server }
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ServerAvatar(server, results[server.id])
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(server.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Text("${server.user}@${server.host}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButton(onClick = { editing = server }) {
+                            Icon(painterResource(R.drawable.ic_settings),
+                                "Ubah ${server.name}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        IconButton(onClick = { deleting = server }) {
+                            Icon(painterResource(R.drawable.ic_delete),
+                                "Hapus ${server.name}",
+                                tint = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+            item {
+                Button(onClick = { adding = true },
+                    modifier = Modifier.fillMaxWidth()) {
+                    Text("Tambah server")
+                }
+            }
+        }
+
+        if (adding || editing != null) {
+            ServerFormDialog(
+                initial = editing,
+                onDismiss = { adding = false; editing = null },
+                onSave = { config ->
+                    saveServer(config, isNew = adding)
+                    adding = false; editing = null
+                }
+            )
+        }
+
+        deleting?.let { server ->
+            AlertDialog(
+                onDismissRequest = { deleting = null },
+                title = { Text("Hapus ${server.name}?") },
+                text = { Text("Server ini tidak lagi dipantau. " +
+                    "Tidak ada perubahan di servernya.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        deleteServer(server.id); deleting = null
+                    }) { Text("Hapus") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { deleting = null }) { Text("Batal") }
+                }
+            )
+        }
+    }
+
+    @Composable
+    private fun ServerFormDialog(
+        initial: ServerConfig?,
+        onDismiss: () -> Unit,
+        onSave: (ServerConfig) -> Unit
+    ) {
+        var name by remember { mutableStateOf(initial?.name ?: "") }
+        var role by remember { mutableStateOf(initial?.role ?: "") }
+        var host by remember { mutableStateOf(initial?.host ?: "") }
+        var user by remember { mutableStateOf(initial?.user ?: "root") }
+        val valid = name.isNotBlank() && host.isNotBlank() &&
+            !host.contains(" ") && user.isNotBlank() && !user.contains(" ")
+
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(if (initial == null) "Tambah server" else "Ubah server") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Nama") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(role, { role = it },
+                        label = { Text("Peran (boleh kosong)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(host, { host = it },
+                        label = { Text("Alamat Tailscale / host") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(user, { user = it },
+                        label = { Text("User SSH") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = valid,
+                    onClick = {
+                        val palette = listOf(
+                            0xFF5B8DEF, 0xFF9A7BDB, 0xFF3FB68B,
+                            0xFFD9A441, 0xFF4AA8C7, 0xFFD97BA6
+                        )
+                        onSave(ServerConfig(
+                            id = initial?.id
+                                ?: "srv-${System.currentTimeMillis()}",
+                            name = name.trim(),
+                            role = role.trim(),
+                            host = host.trim(),
+                            user = user.trim(),
+                            accent = initial?.accent
+                                ?: palette[servers.size % palette.size].toInt()
+                        ))
+                    }
+                ) { Text("Simpan") }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) { Text("Batal") }
+            }
+        )
+    }
+
+
+    // -----------------------------------------------------------------------
+    // Realtime: agent push ke backend, APK menerima via WebSocket.
+    // -----------------------------------------------------------------------
+
+    private val backendUrl: String
+        get() = getSharedPreferences("realtime", Context.MODE_PRIVATE)
+            .getString("backendUrl", "") ?: ""
+
+    private fun startRealtime() {
+        val prefs = getSharedPreferences("realtime", Context.MODE_PRIVATE)
+        val token = prefs.getString("token", null)
+        realtimePaired = token != null
+        if (token == null || backendUrl.isBlank()) return
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(
+                arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
+        }
+        RealtimeService.start(this)
+    }
+
+    private fun pairRealtime() {
+        Thread {
+            try {
+                val conn = (java.net.URL("$backendUrl/api/pair")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                conn.outputStream.write(
+                    """{"device":"${android.os.Build.MODEL}"}""".toByteArray())
+                val resp = org.json.JSONObject(
+                    conn.inputStream.bufferedReader().readText())
+                val pairId = resp.getString("pairId")
+                val code = resp.getString("code")
+                mainHandler.post { pairingCode = code }
+                // Tunggu persetujuan BOA di backend, maks 5 menit.
+                repeat(100) {
+                    Thread.sleep(3000)
+                    val check = (java.net.URL("$backendUrl/api/pair/$pairId")
+                        .openConnection() as java.net.HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 8000
+                    }
+                    val status = org.json.JSONObject(
+                        check.inputStream.bufferedReader().readText())
+                    if (status.optBoolean("approved")) {
+                        getSharedPreferences("realtime", Context.MODE_PRIVATE)
+                            .edit().putString("token", status.getString("token"))
+                            .apply()
+                        mainHandler.post {
+                            pairingCode = null
+                            startRealtime()
+                        }
+                        return@Thread
+                    }
+                }
+                mainHandler.post { pairingCode = null }
+            } catch (e: Exception) {
+                mainHandler.post { pairingCode = null }
+            }
+        }.start()
+    }
+
+    private fun unpairRealtime() {
+        RealtimeService.stop(this)
+        realtimeConnected = false
+        realtimePaired = false
+        getSharedPreferences("realtime", Context.MODE_PRIVATE)
+            .edit().remove("token").apply()
+    }
+
+    @Composable
+    private fun RealtimeScreen() {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text(
+                            when {
+                                realtimeConnected -> "Terhubung realtime"
+                                realtimePaired -> "Terdaftar, menyambung ulang…"
+                                else -> "Belum terhubung"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Agent di server yang dipasang mengirim " +
+                            "metrik ke backend tiap 5 detik. Aplikasi menerima " +
+                            "seketika lewat WebSocket di jaringan Tailscale. " +
+                            "Server tanpa agent tetap lewat SSH.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Server LIVE sekarang: " +
+                            if (liveExtras.isEmpty()) "belum ada"
+                            else liveExtras.keys.joinToString(", "),
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            item {
+                var urlInput by remember { mutableStateOf(backendUrl) }
+                Column {
+                    OutlinedTextField(
+                        value = urlInput,
+                        onValueChange = { urlInput = it },
+                        label = { Text("Alamat backend (Tailscale)") },
+                        placeholder = { Text("http://100.x.x.x:8910") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            getSharedPreferences("realtime", Context.MODE_PRIVATE)
+                                .edit().putString("backendUrl", urlInput.trim())
+                                .apply()
+                            startRealtime()
+                        },
+                        enabled = urlInput.isNotBlank(),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Simpan alamat backend") }
+                }
+            }
+            item {
+                when {
+                    pairingCode != null -> Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer)
+                    ) {
+                        Column(Modifier.padding(18.dp)) {
+                            Text("Kode pairing: $pairingCode",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Kirim kode ini ke BOA untuk disetujui di backend. " +
+                                "Aplikasi menunggu otomatis.",
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    !realtimePaired -> Button(
+                        onClick = { pairRealtime() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Hubungkan realtime") }
+                    else -> OutlinedButton(
+                        onClick = { unpairRealtime() },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Putuskan realtime") }
+                }
+            }
+        }
+    }
+
+
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "-"
+    } catch (e: Exception) {
+        "-"
+    }
+}

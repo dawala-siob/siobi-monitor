@@ -1,0 +1,164 @@
+package id.mrobis.siobimonitor
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+/** Keadaan realtime bersama antara service dan UI. */
+object LiveState {
+    var metrics by mutableStateOf<Map<String, Metrics>>(emptyMap())
+    var extras by mutableStateOf<Map<String, LiveExtra>>(emptyMap())
+    var connected by mutableStateOf(false)
+    var offlineIds by mutableStateOf<Set<String>>(emptySet())
+}
+
+/**
+ * Foreground service: menjaga WebSocket tetap hidup walau aplikasi
+ * tertutup, dan memberi notifikasi saat server/service bermasalah.
+ */
+class RealtimeService : Service() {
+    private var client: RealtimeClient? = null
+    private val downServices = mutableSetOf<String>()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val prefs = getSharedPreferences("realtime", MODE_PRIVATE)
+        val token = prefs.getString("token", null)
+        val backendUrl = prefs.getString("backendUrl", null)
+        if (token == null || backendUrl.isNullOrBlank()) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        createChannels()
+        val notification = statusNotification("Menyambung ke backend…")
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIF_STATUS, notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            startForeground(NOTIF_STATUS, notification)
+        }
+        if (client == null) {
+            client = RealtimeClient(
+                backendUrl = backendUrl,
+                token = token,
+                onMetrics = { id, metrics, extra ->
+                    LiveState.metrics = LiveState.metrics + (id to metrics)
+                    LiveState.extras = LiveState.extras + (id to extra)
+                    if (id in LiveState.offlineIds) {
+                        LiveState.offlineIds = LiveState.offlineIds - id
+                        alert(id, "Server $id pulih", "Agent kembali mengirim data.")
+                    }
+                    extra.services.forEach { (name, active) ->
+                        val key = "$id/$name"
+                        if (!active && key !in downServices) {
+                            downServices += key
+                            alert(key, "Service berhenti di $id",
+                                "$name tidak jalan.")
+                        } else if (active && key in downServices) {
+                            downServices -= key
+                            alert(key, "Service pulih di $id", "$name jalan lagi.")
+                        }
+                    }
+                    updateStatus()
+                },
+                onOffline = { id ->
+                    if (id !in LiveState.offlineIds) {
+                        LiveState.offlineIds = LiveState.offlineIds + id
+                        alert(id, "Server $id OFFLINE",
+                            "Heartbeat agent terlewat. Periksa daya dan jaringannya.")
+                    }
+                    LiveState.extras = LiveState.extras - id
+                    updateStatus()
+                },
+                onConnection = { connected ->
+                    LiveState.connected = connected
+                    updateStatus()
+                }
+            ).also { it.start() }
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        client?.stop()
+        client = null
+        LiveState.connected = false
+        super.onDestroy()
+    }
+
+    private fun updateStatus() {
+        val live = LiveState.extras.size
+        val text = when {
+            !LiveState.connected -> "Menyambung ulang ke backend…"
+            LiveState.offlineIds.isNotEmpty() ->
+                "$live server LIVE · ${LiveState.offlineIds.size} offline"
+            else -> "Memantau $live server LIVE"
+        }
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIF_STATUS, statusNotification(text))
+    }
+
+    private fun statusNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL_STATUS)
+            .setSmallIcon(R.drawable.ic_server)
+            .setContentTitle("Siobi Monitor")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun alert(key: String, title: String, text: String) {
+        val open = PendingIntent.getActivity(
+            this, key.hashCode(), Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(this, CHANNEL_ALERT)
+            .setSmallIcon(R.drawable.ic_warning)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify(key.hashCode(), notification)
+    }
+
+    private fun createChannels() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(
+            CHANNEL_STATUS, "Status pemantauan",
+            NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(
+            CHANNEL_ALERT, "Peringatan server",
+            NotificationManager.IMPORTANCE_HIGH))
+    }
+
+    companion object {
+        private const val CHANNEL_STATUS = "status"
+        private const val CHANNEL_ALERT = "alert"
+        private const val NOTIF_STATUS = 1
+
+        fun start(context: Context) {
+            context.startForegroundService(
+                Intent(context, RealtimeService::class.java))
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, RealtimeService::class.java))
+        }
+    }
+}

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rak server + garis denyut, digambar di zona aman ikon adaptif (tengah 66dp) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- badan rak -->
+    <path
+        android:fillColor="#1E2A47"
+        android:pathData="M30,30 h48 a6,6 0 0 1 6,6 v36 a6,6 0 0 1 -6,6 h-48 a6,6 0 0 1 -6,-6 v-36 a6,6 0 0 1 6,-6 z" />
+    <!-- garis pemisah rak -->
+    <path
+        android:strokeColor="#2E4066"
+        android:strokeWidth="2.5"
+        android:pathData="M24,54 h60" />
+    <!-- lampu status -->
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M34,42 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <path
+        android:fillColor="#22D3EE"
+        android:pathData="M34,66 m-3.2,0 a3.2,3.2 0 1,0 6.4,0 a3.2,3.2 0 1,0 -6.4,0" />
+    <!-- garis denyut -->
+    <path
+        android:strokeColor="#22D3EE"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44,42 h8 l4,-7 l6,14 l4,-7 h8" />
+    <path
+        android:strokeColor="#8B5CF6"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M44,66 h10 l4,-6 l6,12 l4,-6 h6" />
+</vector>

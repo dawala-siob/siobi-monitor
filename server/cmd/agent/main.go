@@ -1,0 +1,266 @@
+// Siobi Monitor agent: kumpulkan metrik dari /proc dan push ke backend
+// tiap 5 detik. Hanya pustaka standar Go; satu binary kecil.
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type Service struct {
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+}
+
+type Process struct {
+	Name  string  `json:"name"`
+	RssMb float64 `json:"rssMb"`
+}
+
+type Metrics struct {
+	ID           string    `json:"id"`
+	Hostname     string    `json:"hostname"`
+	Ts           int64     `json:"ts"`
+	CpuPercent   float64   `json:"cpuPercent"`
+	Cores        int       `json:"cores"`
+	Load1        float64   `json:"load1"`
+	Load5        float64   `json:"load5"`
+	Load15       float64   `json:"load15"`
+	RamUsedGb    float64   `json:"ramUsedGb"`
+	RamTotalGb   float64   `json:"ramTotalGb"`
+	DiskUsedGb   float64   `json:"diskUsedGb"`
+	DiskTotalGb  float64   `json:"diskTotalGb"`
+	UptimeSec    int64     `json:"uptimeSec"`
+	NetRxBps     float64   `json:"netRxBps"`
+	NetTxBps     float64   `json:"netTxBps"`
+	TempC        float64   `json:"tempC"`
+	Services     []Service `json:"services"`
+	TopProcesses []Process `json:"topProcesses"`
+}
+
+var (
+	prevCpuTotal, prevCpuIdle uint64
+	prevRx, prevTx            uint64
+	prevAt                    time.Time
+)
+
+func main() {
+	backend := os.Getenv("BACKEND_URL")
+	token := os.Getenv("AGENT_TOKEN")
+	id := os.Getenv("SERVER_ID")
+	if backend == "" || token == "" || id == "" {
+		log.Fatal("BACKEND_URL, AGENT_TOKEN, SERVER_ID wajib diisi")
+	}
+	services := []string{}
+	if s := os.Getenv("SERVICES"); s != "" {
+		services = strings.Split(s, ",")
+	}
+	hostname, _ := os.Hostname()
+	client := &http.Client{Timeout: 8 * time.Second}
+	log.Printf("agent %s -> %s", id, backend)
+
+	collect(id, hostname, services) // panaskan delta CPU/network
+	for {
+		time.Sleep(5 * time.Second)
+		m := collect(id, hostname, services)
+		raw, _ := json.Marshal(m)
+		req, _ := http.NewRequest(http.MethodPost, backend+"/api/push",
+			bytes.NewReader(raw))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			log.Printf("push gagal: %v", err)
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			log.Printf("push ditolak: %s", resp.Status)
+		}
+	}
+}
+
+func collect(id, hostname string, services []string) Metrics {
+	now := time.Now()
+	m := Metrics{ID: id, Hostname: hostname, Ts: now.Unix()}
+
+	// CPU % dari delta /proc/stat
+	if raw, err := os.ReadFile("/proc/stat"); err == nil {
+		for _, line := range strings.Split(string(raw), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 8 && f[0] == "cpu" {
+				var total uint64
+				for _, v := range f[1:8] {
+					n, _ := strconv.ParseUint(v, 10, 64)
+					total += n
+				}
+				idle, _ := strconv.ParseUint(f[4], 10, 64)
+				if prevCpuTotal > 0 && total > prevCpuTotal {
+					dTotal := float64(total - prevCpuTotal)
+					dIdle := float64(idle - prevCpuIdle)
+					m.CpuPercent = (1 - dIdle/dTotal) * 100
+				}
+				prevCpuTotal, prevCpuIdle = total, idle
+			}
+			if strings.HasPrefix(line, "cpu") && len(line) > 3 &&
+				line[3] >= '0' && line[3] <= '9' {
+				m.Cores++
+			}
+		}
+	}
+	if m.Cores == 0 {
+		m.Cores = 1
+	}
+
+	if raw, err := os.ReadFile("/proc/loadavg"); err == nil {
+		f := strings.Fields(string(raw))
+		if len(f) >= 3 {
+			m.Load1, _ = strconv.ParseFloat(f[0], 64)
+			m.Load5, _ = strconv.ParseFloat(f[1], 64)
+			m.Load15, _ = strconv.ParseFloat(f[2], 64)
+		}
+	}
+
+	if raw, err := os.ReadFile("/proc/meminfo"); err == nil {
+		var totalKb, availKb float64
+		for _, line := range strings.Split(string(raw), "\n") {
+			f := strings.Fields(line)
+			if len(f) >= 2 && f[0] == "MemTotal:" {
+				totalKb, _ = strconv.ParseFloat(f[1], 64)
+			}
+			if len(f) >= 2 && f[0] == "MemAvailable:" {
+				availKb, _ = strconv.ParseFloat(f[1], 64)
+			}
+		}
+		m.RamTotalGb = totalKb / 1048576
+		m.RamUsedGb = (totalKb - availKb) / 1048576
+	}
+
+	var st syscall.Statfs_t
+	if syscall.Statfs("/", &st) == nil {
+		total := float64(st.Blocks) * float64(st.Bsize)
+		free := float64(st.Bavail) * float64(st.Bsize)
+		m.DiskTotalGb = total / 1e9
+		m.DiskUsedGb = (total - free) / 1e9
+	}
+
+	if raw, err := os.ReadFile("/proc/uptime"); err == nil {
+		f := strings.Fields(string(raw))
+		if len(f) >= 1 {
+			sec, _ := strconv.ParseFloat(f[0], 64)
+			m.UptimeSec = int64(sec)
+		}
+	}
+
+	// Throughput jaringan dari delta /proc/net/dev (selain loopback)
+	if raw, err := os.ReadFile("/proc/net/dev"); err == nil {
+		var rx, tx uint64
+		for _, line := range strings.Split(string(raw), "\n")[2:] {
+			parts := strings.SplitN(line, ":", 2)
+			if len(parts) != 2 || strings.TrimSpace(parts[0]) == "lo" {
+				continue
+			}
+			f := strings.Fields(parts[1])
+			if len(f) >= 9 {
+				r, _ := strconv.ParseUint(f[0], 10, 64)
+				t, _ := strconv.ParseUint(f[8], 10, 64)
+				rx += r
+				tx += t
+			}
+		}
+		if !prevAt.IsZero() && rx >= prevRx && tx >= prevTx {
+			dt := now.Sub(prevAt).Seconds()
+			if dt > 0 {
+				m.NetRxBps = float64(rx-prevRx) / dt
+				m.NetTxBps = float64(tx-prevTx) / dt
+			}
+		}
+		prevRx, prevTx, prevAt = rx, tx, now
+	}
+
+	// Suhu tertinggi dari thermal zone bila ada
+	zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*/temp")
+	for _, z := range zones {
+		if raw, err := os.ReadFile(z); err == nil {
+			v, _ := strconv.ParseFloat(strings.TrimSpace(string(raw)), 64)
+			if v > 1000 {
+				v /= 1000
+			}
+			if v > m.TempC && v < 150 {
+				m.TempC = v
+			}
+		}
+	}
+
+	for _, name := range services {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		active := false
+		if out, err := exec.Command("systemctl", "is-active", name).Output(); err == nil {
+			active = strings.TrimSpace(string(out)) == "active"
+		} else if out, err := exec.Command("rc-service", name, "status").Output(); err == nil {
+			active = strings.Contains(string(out), "started")
+		}
+		m.Services = append(m.Services, Service{Name: name, Active: active})
+	}
+	if m.Services == nil {
+		m.Services = []Service{}
+	}
+
+	m.TopProcesses = topProcesses(5)
+	return m
+}
+
+func topProcesses(n int) []Process {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return []Process{}
+	}
+	pageKb := float64(os.Getpagesize()) / 1024
+	var procs []Process
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		raw, err := os.ReadFile("/proc/" + e.Name() + "/statm")
+		if err != nil {
+			continue
+		}
+		f := strings.Fields(string(raw))
+		if len(f) < 2 {
+			continue
+		}
+		rssPages, _ := strconv.ParseFloat(f[1], 64)
+		nameRaw, _ := os.ReadFile("/proc/" + e.Name() + "/comm")
+		procs = append(procs, Process{
+			Name:  strings.TrimSpace(string(nameRaw)),
+			RssMb: rssPages * pageKb / 1024,
+		})
+	}
+	sort.Slice(procs, func(i, j int) bool { return procs[i].RssMb > procs[j].RssMb })
+	if len(procs) > n {
+		procs = procs[:n]
+	}
+	if procs == nil {
+		procs = []Process{}
+	}
+	return procs
+}
+
+var _ = fmt.Sprintf

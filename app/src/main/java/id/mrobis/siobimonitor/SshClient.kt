@@ -1,0 +1,188 @@
+package id.mrobis.siobimonitor
+
+import android.content.Context
+import com.jcraft.jsch.ChannelExec
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.KeyPair
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+/**
+ * Kunci SSH dibuat di HP ini dan kunci privatnya tidak pernah keluar dari
+ * penyimpanan privat aplikasi. Yang dibagikan hanya kunci publik, untuk
+ * dipasang BOA ke server atas perintah Bos. APK tidak membawa kunci apa pun.
+ *
+ * Kunci utama RSA-3072: Dropbear menolak kunci
+ * ECDSA, sedangkan RSA diterima semua server. Kunci ECDSA lama dari versi
+ * 1.0.0 tetap disimpan sebagai cadangan sampai Bos menghapusnya.
+ */
+object KeyManager {
+    private const val LEGACY_PRIVATE = "siobi-monitor-key"
+    private const val LEGACY_PUBLIC = "siobi-monitor-key.pub"
+    private const val RSA_PRIVATE = "siobi-monitor-key-rsa"
+    private const val RSA_PUBLIC = "siobi-monitor-key-rsa.pub"
+    const val COMMENT = "siobi-monitor@hp-bos"
+
+    private fun file(context: Context, name: String) = File(context.filesDir, name)
+
+    fun hasRsaKey(context: Context): Boolean =
+        file(context, RSA_PRIVATE).exists() && file(context, RSA_PUBLIC).exists()
+
+    fun hasLegacyKey(context: Context): Boolean =
+        file(context, LEGACY_PRIVATE).exists() && file(context, LEGACY_PUBLIC).exists()
+
+    fun hasKey(context: Context): Boolean = hasRsaKey(context) || hasLegacyKey(context)
+
+    /** Kunci publik yang harus dikirim ke BOA: RSA bila ada, selain itu kunci lama. */
+    fun publicKeyText(context: Context): String? = when {
+        hasRsaKey(context) -> file(context, RSA_PUBLIC).readText().trim()
+        hasLegacyKey(context) -> file(context, LEGACY_PUBLIC).readText().trim()
+        else -> null
+    }
+
+    /** Buat pasangan kunci RSA-3072 baru. Mengembalikan teks kunci publik. */
+    fun generateRsa(context: Context): String {
+        val jsch = JSch()
+        val pair = KeyPair.genKeyPair(jsch, KeyPair.RSA, 3072)
+        try {
+            val privOut = ByteArrayOutputStream()
+            pair.writePrivateKey(privOut)
+            file(context, RSA_PRIVATE).writeBytes(privOut.toByteArray())
+            val pubOut = ByteArrayOutputStream()
+            pair.writePublicKey(pubOut, COMMENT)
+            val pubText = pubOut.toString("UTF-8").trim()
+            file(context, RSA_PUBLIC).writeText(pubText + "\n")
+            return pubText
+        } finally {
+            pair.dispose()
+        }
+    }
+
+    fun deleteLegacyKey(context: Context) {
+        file(context, LEGACY_PRIVATE).delete()
+        file(context, LEGACY_PUBLIC).delete()
+    }
+
+    /** Semua identitas yang dicoba saat masuk: RSA dulu, kunci lama cadangan. */
+    fun identities(context: Context): List<Pair<ByteArray, ByteArray>> {
+        val list = mutableListOf<Pair<ByteArray, ByteArray>>()
+        if (hasRsaKey(context)) {
+            list += file(context, RSA_PRIVATE).readBytes() to file(context, RSA_PUBLIC).readBytes()
+        }
+        if (hasLegacyKey(context)) {
+            list += file(context, LEGACY_PRIVATE).readBytes() to file(context, LEGACY_PUBLIC).readBytes()
+        }
+        return list
+    }
+}
+
+/** Pemeriksaan satu server lewat SSH. Dipanggil dari thread latar. */
+object SshClient {
+    private const val CONNECT_TIMEOUT_MS = 8000
+    private const val READ_TIMEOUT_MS = 10000L
+
+    fun fetch(context: Context, server: ServerConfig): Metrics {
+        val start = System.currentTimeMillis()
+        if (!KeyManager.hasKey(context)) {
+            return Metrics(
+                online = false, checkedAtMs = start,
+                error = "Kunci SSH belum dibuat. Buka Pengaturan → Kunci SSH."
+            )
+        }
+        var session: com.jcraft.jsch.Session? = null
+        var channel: ChannelExec? = null
+        return try {
+            val jsch = JSch()
+            KeyManager.identities(context).forEachIndexed { index, (priv, pub) ->
+                jsch.addIdentity("siobi-monitor-$index", priv, pub, null)
+            }
+            session = jsch.getSession(server.user, server.host, 22)
+            // Jaringan Tailscale sudah terautentikasi WireGuard; alamat 100.x
+            // hanya bisa dijangkau perangkat Bos sendiri.
+            session.setConfig("StrictHostKeyChecking", "no")
+            session.setConfig("PreferredAuthentications", "publickey")
+            // Algoritma yang diterima OpenSSH dan Dropbear sekaligus.
+            // Host key ed25519 sengaja tidak ditawarkan: verifikasinya tidak
+            // tersedia di semua Android dan membuat koneksi putus sebelum auth.
+            session.setConfig(
+                "server_host_key",
+                "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256," +
+                    "ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,ssh-rsa"
+            )
+            session.setConfig(
+                "PubkeyAcceptedAlgorithms",
+                "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256,ssh-rsa"
+            )
+            session.setConfig(
+                "kex",
+                "curve25519-sha256,curve25519-sha256@libssh.org," +
+                    "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521," +
+                    "diffie-hellman-group14-sha256"
+            )
+            session.setConfig("cipher.c2s", "aes256-ctr,aes192-ctr,aes128-ctr")
+            session.setConfig("cipher.s2c", "aes256-ctr,aes192-ctr,aes128-ctr")
+            session.setConfig("mac.c2s", "hmac-sha2-256,hmac-sha2-512")
+            session.setConfig("mac.s2c", "hmac-sha2-256,hmac-sha2-512")
+            session.connect(CONNECT_TIMEOUT_MS)
+
+            channel = session.openChannel("exec") as ChannelExec
+            channel.setCommand(Servers.METRICS_COMMAND)
+            val input = channel.inputStream
+            channel.connect(CONNECT_TIMEOUT_MS)
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            val deadline = System.currentTimeMillis() + READ_TIMEOUT_MS
+            while (true) {
+                while (input.available() > 0) {
+                    val n = input.read(buffer, 0, buffer.size)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                }
+                if (channel.isClosed) {
+                    if (input.available() > 0) continue
+                    break
+                }
+                if (System.currentTimeMillis() > deadline) {
+                    throw IllegalStateException("Server terlalu lama menjawab")
+                }
+                Thread.sleep(50)
+            }
+            val latency = System.currentTimeMillis() - start
+            val parsed = MetricsParser.parse(
+                out.toString("UTF-8"), latency, System.currentTimeMillis()
+            )
+            parsed ?: Metrics(
+                online = false, latencyMs = latency,
+                checkedAtMs = System.currentTimeMillis(),
+                error = "Jawaban server tidak terbaca."
+            )
+        } catch (e: Exception) {
+            Metrics(
+                online = false,
+                latencyMs = System.currentTimeMillis() - start,
+                checkedAtMs = System.currentTimeMillis(),
+                error = friendlyError(e)
+            )
+        } finally {
+            try { channel?.disconnect() } catch (_: Exception) {}
+            try { session?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    private fun friendlyError(e: Exception): String {
+        val msg = (e.message ?: e.javaClass.simpleName).lowercase()
+        return when {
+            "auth fail" in msg || "authentication" in msg ->
+                "Kunci publik HP ini belum terpasang di server."
+            "algorithm negotiation" in msg || "no matching" in msg ->
+                "Algoritma SSH server tidak cocok dengan aplikasi."
+            "timeout" in msg || "timed out" in msg ->
+                "Tidak menjawab — Tailscale menyala? Server hidup?"
+            "connection refused" in msg ->
+                "SSH menolak koneksi."
+            "network" in msg || "unreachable" in msg || "no route" in msg ->
+                "Jaringan tidak terjangkau — nyalakan Tailscale."
+            else -> e.message ?: "Gagal terhubung."
+        }
+    }
+}

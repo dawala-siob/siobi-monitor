@@ -1,0 +1,488 @@
+// Siobi Monitor backend: terima push dari agent, deteksi heartbeat
+// terlewat (OFFLINE), dan stream realtime ke APK lewat WebSocket.
+// Hanya pustaka standar Go; satu binary, tanpa database eksternal.
+package main
+
+import (
+	"bufio"
+	"crypto/rand"
+	"crypto/sha1"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+)
+
+type ServerState struct {
+	ID       string          `json:"id"`
+	Online   bool            `json:"online"`
+	LastSeen int64           `json:"lastSeen"`
+	Metrics  json.RawMessage `json:"metrics,omitempty"`
+	History  []HistoryPoint  `json:"history,omitempty"`
+}
+
+type HistoryPoint struct {
+	Ts         int64   `json:"ts"`
+	CpuPercent float64 `json:"cpuPercent"`
+	RamPercent float64 `json:"ramPercent"`
+}
+
+type pairRequest struct {
+	ID       string `json:"id"`
+	Code     string `json:"code"`
+	Device   string `json:"device"`
+	Approved bool   `json:"approved"`
+	Token    string `json:"-"`
+	Created  int64  `json:"created"`
+}
+
+type hub struct {
+	mu      sync.Mutex
+	servers map[string]*ServerState
+	clients map[net.Conn]bool
+	pairs   map[string]*pairRequest
+	tokens  map[string]string // token -> device
+}
+
+var (
+	h          = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]bool{},
+		pairs: map[string]*pairRequest{}, tokens: map[string]string{}}
+	agentToken string
+	dataDir    string
+)
+
+func main() {
+	listen := env("LISTEN", "127.0.0.1:8910")
+	agentToken = os.Getenv("AGENT_TOKEN")
+	dataDir = env("DATA_DIR", "/var/lib/siobi-monitor")
+	if agentToken == "" {
+		log.Fatal("AGENT_TOKEN wajib diisi")
+	}
+	os.MkdirAll(dataDir, 0o700)
+	h.loadTokens()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/push", handlePush)
+	mux.HandleFunc("/api/state", handleState)
+	mux.HandleFunc("/api/pair", handlePair)
+	mux.HandleFunc("/api/pair/", handlePairStatus)
+	mux.HandleFunc("/ws", handleWS)
+	mux.HandleFunc("/", handleDashboard)
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("ok"))
+	})
+
+	go heartbeatLoop()
+	log.Printf("siobi-monitor backend dengar di %s", listen)
+	log.Fatal(http.ListenAndServe(listen, mux))
+}
+
+func env(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// ---------------------------------------------------------------- push agent
+
+func handlePush(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("Authorization") != "Bearer "+agentToken {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "bad body", http.StatusBadRequest)
+		return
+	}
+	var probe struct {
+		ID         string  `json:"id"`
+		CpuPercent float64 `json:"cpuPercent"`
+		RamUsedGb  float64 `json:"ramUsedGb"`
+		RamTotalGb float64 `json:"ramTotalGb"`
+	}
+	if json.Unmarshal(body, &probe) != nil || probe.ID == "" {
+		http.Error(w, "bad json", http.StatusBadRequest)
+		return
+	}
+	now := time.Now().Unix()
+	h.mu.Lock()
+	st, ok := h.servers[probe.ID]
+	wasOnline := ok && st.Online
+	if !ok {
+		st = &ServerState{ID: probe.ID}
+		h.servers[probe.ID] = st
+	}
+	st.Online = true
+	st.LastSeen = now
+	st.Metrics = json.RawMessage(body)
+	ramPct := 0.0
+	if probe.RamTotalGb > 0 {
+		ramPct = probe.RamUsedGb / probe.RamTotalGb * 100
+	}
+	st.History = append(st.History, HistoryPoint{now, probe.CpuPercent, ramPct})
+	if len(st.History) > 720 {
+		st.History = st.History[len(st.History)-720:]
+	}
+	snapshot := *st
+	h.mu.Unlock()
+
+	h.broadcast(map[string]any{"type": "metrics", "server": snapshot})
+	if !wasOnline {
+		log.Printf("server %s ONLINE", probe.ID)
+	}
+	w.Write([]byte(`{"ok":true}`))
+}
+
+func heartbeatLoop() {
+	for {
+		time.Sleep(5 * time.Second)
+		now := time.Now().Unix()
+		var wentOffline []string
+		h.mu.Lock()
+		for id, st := range h.servers {
+			if st.Online && now-st.LastSeen > 20 {
+				st.Online = false
+				wentOffline = append(wentOffline, id)
+			}
+		}
+		h.mu.Unlock()
+		for _, id := range wentOffline {
+			log.Printf("server %s OFFLINE (heartbeat terlewat)", id)
+			h.broadcast(map[string]any{"type": "status", "id": id, "online": false})
+		}
+	}
+}
+
+// ------------------------------------------------------------------- pairing
+
+func handlePair(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		Device string `json:"device"`
+	}
+	json.NewDecoder(r.Body).Decode(&req)
+	codeBytes := make([]byte, 3)
+	rand.Read(codeBytes)
+	code := fmt.Sprintf("%06d", int(codeBytes[0])<<16|int(codeBytes[1])<<8|int(codeBytes[2]))
+	code = code[len(code)-6:]
+	p := &pairRequest{ID: randomHex(8), Code: code, Device: req.Device,
+		Created: time.Now().Unix()}
+	h.mu.Lock()
+	h.pairs[p.ID] = p
+	h.mu.Unlock()
+	log.Printf("pairing diminta device=%q kode=%s", req.Device, code)
+	json.NewEncoder(w).Encode(map[string]any{"pairId": p.ID, "code": code})
+}
+
+func handlePairStatus(w http.ResponseWriter, r *http.Request) {
+	id := strings.TrimPrefix(r.URL.Path, "/api/pair/")
+	h.mu.Lock()
+	p, ok := h.pairs[id]
+	h.mu.Unlock()
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	// Persetujuan: BOA/Bos membuat berkas approve-<kode> di DATA_DIR.
+	approveFile := filepath.Join(dataDir, "approve-"+p.Code)
+	if !p.Approved {
+		if _, err := os.Stat(approveFile); err == nil {
+			p.Approved = true
+			p.Token = randomHex(24)
+			h.mu.Lock()
+			h.tokens[p.Token] = p.Device
+			h.mu.Unlock()
+			h.saveTokens()
+			os.Remove(approveFile)
+			log.Printf("pairing disetujui device=%q", p.Device)
+		}
+	}
+	resp := map[string]any{"approved": p.Approved}
+	if p.Approved {
+		resp["token"] = p.Token
+	}
+	json.NewEncoder(w).Encode(resp)
+}
+
+func (h *hub) loadTokens() {
+	raw, err := os.ReadFile(filepath.Join(dataDir, "clients.json"))
+	if err == nil {
+		json.Unmarshal(raw, &h.tokens)
+	}
+}
+
+func (h *hub) saveTokens() {
+	raw, _ := json.Marshal(h.tokens)
+	os.WriteFile(filepath.Join(dataDir, "clients.json"), raw, 0o600)
+}
+
+func (h *hub) validClient(r *http.Request) bool {
+	tok := r.URL.Query().Get("token")
+	if tok == "" {
+		tok = strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, ok := h.tokens[tok]
+	return ok && tok != ""
+}
+
+func handleState(w http.ResponseWriter, r *http.Request) {
+	if !h.validClient(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{
+		"type": "snapshot", "servers": h.snapshot()})
+}
+
+func (h *hub) snapshot() []ServerState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]ServerState, 0, len(h.servers))
+	for _, st := range h.servers {
+		out = append(out, *st)
+	}
+	return out
+}
+
+// ----------------------------------------------------------------- WebSocket
+
+func (h *hub) broadcast(v any) {
+	raw, _ := json.Marshal(v)
+	h.mu.Lock()
+	conns := make([]net.Conn, 0, len(h.clients))
+	for c := range h.clients {
+		conns = append(conns, c)
+	}
+	h.mu.Unlock()
+	for _, c := range conns {
+		if err := wsWriteText(c, raw); err != nil {
+			h.mu.Lock()
+			delete(h.clients, c)
+			h.mu.Unlock()
+			c.Close()
+		}
+	}
+}
+
+func handleWS(w http.ResponseWriter, r *http.Request) {
+	if !h.validClient(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	key := r.Header.Get("Sec-WebSocket-Key")
+	if key == "" {
+		http.Error(w, "bukan websocket", http.StatusBadRequest)
+		return
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		http.Error(w, "hijack tidak didukung", http.StatusInternalServerError)
+		return
+	}
+	conn, rw, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	accept := wsAccept(key)
+	fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\n"+
+		"Upgrade: websocket\r\nConnection: Upgrade\r\n"+
+		"Sec-WebSocket-Accept: %s\r\n\r\n", accept)
+	rw.Flush()
+
+	h.mu.Lock()
+	h.clients[conn] = true
+	h.mu.Unlock()
+	snap, _ := json.Marshal(map[string]any{
+		"type": "snapshot", "servers": h.snapshot()})
+	wsWriteText(conn, snap)
+
+	// Baca frame klien: jawab ping, tutup saat close.
+	reader := bufio.NewReader(conn)
+	for {
+		op, payload, err := wsReadFrame(reader)
+		if err != nil {
+			break
+		}
+		switch op {
+		case 0x9: // ping -> pong
+			wsWriteFrame(conn, 0xA, payload)
+		case 0x8: // close
+			wsWriteFrame(conn, 0x8, nil)
+			goto done
+		}
+	}
+done:
+	h.mu.Lock()
+	delete(h.clients, conn)
+	h.mu.Unlock()
+	conn.Close()
+}
+
+func wsAccept(key string) string {
+	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+func wsWriteText(conn net.Conn, payload []byte) error {
+	return wsWriteFrame(conn, 0x1, payload)
+}
+
+var wsMu sync.Mutex
+
+func wsWriteFrame(conn net.Conn, op byte, payload []byte) error {
+	wsMu.Lock()
+	defer wsMu.Unlock()
+	conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	header := []byte{0x80 | op}
+	switch n := len(payload); {
+	case n < 126:
+		header = append(header, byte(n))
+	case n < 65536:
+		header = append(header, 126, byte(n>>8), byte(n))
+	default:
+		header = append(header, 127)
+		var b [8]byte
+		binary.BigEndian.PutUint64(b[:], uint64(n))
+		header = append(header, b[:]...)
+	}
+	if _, err := conn.Write(header); err != nil {
+		return err
+	}
+	_, err := conn.Write(payload)
+	return err
+}
+
+func wsReadFrame(r *bufio.Reader) (byte, []byte, error) {
+	b0, err := r.ReadByte()
+	if err != nil {
+		return 0, nil, err
+	}
+	b1, err := r.ReadByte()
+	if err != nil {
+		return 0, nil, err
+	}
+	op := b0 & 0x0F
+	masked := b1&0x80 != 0
+	length := int64(b1 & 0x7F)
+	switch length {
+	case 126:
+		var b [2]byte
+		io.ReadFull(r, b[:])
+		length = int64(binary.BigEndian.Uint16(b[:]))
+	case 127:
+		var b [8]byte
+		io.ReadFull(r, b[:])
+		length = int64(binary.BigEndian.Uint64(b[:]))
+	}
+	var mask [4]byte
+	if masked {
+		io.ReadFull(r, mask[:])
+	}
+	if length > 1<<20 {
+		return 0, nil, fmt.Errorf("frame terlalu besar")
+	}
+	payload := make([]byte, length)
+	if _, err := io.ReadFull(r, payload); err != nil {
+		return 0, nil, err
+	}
+	if masked {
+		for i := range payload {
+			payload[i] ^= mask[i%4]
+		}
+	}
+	return op, payload, nil
+}
+
+func handleDashboard(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(dashboardHTML))
+}
+
+const dashboardHTML = `<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Siobi Monitor</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0f141a;color:#e6edf3;margin:0;padding:24px}
+h1{font-size:22px} .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.card{background:#1a222c;border-radius:16px;padding:18px}
+.card.off{opacity:.55} .name{font-size:18px;font-weight:700}
+.live{color:#4fd8b4;font-size:12px;font-weight:700} .off-t{color:#ff7b72;font-size:12px;font-weight:700}
+.bar{height:8px;background:#2a3542;border-radius:4px;margin:6px 0 12px}
+.bar i{display:block;height:8px;border-radius:4px;background:#4fd8b4}
+.row{display:flex;justify-content:space-between;font-size:14px;color:#9fb0c0}
+.svc{font-size:13px} .bad{color:#ff7b72}
+</style></head><body>
+<h1>Siobi Monitor <span class="live" id="conn">menyambung…</span></h1>
+<div class="grid" id="grid"></div>
+<script>
+let token = localStorage.getItem("siobi-token");
+async function pair(){
+  const r = await fetch("/api/pair", {method:"POST", body: JSON.stringify({device:"dashboard-web"})});
+  const p = await r.json();
+  document.getElementById("conn").textContent = "kode pairing: " + p.code + " — kirim ke BOA";
+  while (true) {
+    await new Promise(res=>setTimeout(res,3000));
+    const s = await (await fetch("/api/pair/"+p.pairId)).json();
+    if (s.approved) { token = s.token; localStorage.setItem("siobi-token", token); connect(); return; }
+  }
+}
+const state = {};
+function fmtBps(b){ if(b>=1e6) return (b/1e6).toFixed(1)+" MB/s"; if(b>=1e3) return Math.round(b/1e3)+" KB/s"; return Math.round(b)+" B/s"; }
+function render(){
+  const grid = document.getElementById("grid"); grid.innerHTML = "";
+  Object.values(state).sort((a,b)=>a.id.localeCompare(b.id)).forEach(s=>{
+    const m = s.metrics || {};
+    const ramPct = m.ramTotalGb ? m.ramUsedGb/m.ramTotalGb*100 : 0;
+    const diskPct = m.diskTotalGb ? m.diskUsedGb/m.diskTotalGb*100 : 0;
+    const svc = (m.services||[]).map(v=>'<div class="svc '+(v.active?"":"bad")+'">'+(v.active?"●":"○")+" "+v.name+"</div>").join("");
+    grid.innerHTML += '<div class="card'+(s.online?"":" off")+'">'
+      +'<div class="name">'+s.id+' <span class="'+(s.online?"live":"off-t")+'">'+(s.online?"LIVE":"OFFLINE")+'</span></div>'
+      +'<div class="row"><span>CPU</span><span>'+(m.cpuPercent||0).toFixed(1)+'%</span></div><div class="bar"><i style="width:'+(m.cpuPercent||0)+'%"></i></div>'
+      +'<div class="row"><span>RAM</span><span>'+ramPct.toFixed(0)+'%</span></div><div class="bar"><i style="width:'+ramPct+'%"></i></div>'
+      +'<div class="row"><span>Disk</span><span>'+diskPct.toFixed(0)+'%</span></div><div class="bar"><i style="width:'+diskPct+'%"></i></div>'
+      +'<div class="row"><span>Jaringan</span><span>↓ '+fmtBps(m.netRxBps||0)+' ↑ '+fmtBps(m.netTxBps||0)+'</span></div>'
+      + svc + '</div>';
+  });
+}
+function connect(){
+  const ws = new WebSocket("ws://"+location.host+"/ws?token="+token);
+  ws.onopen = ()=> document.getElementById("conn").textContent = "LIVE";
+  ws.onclose = ()=>{ document.getElementById("conn").textContent = "putus, menyambung ulang…"; setTimeout(connect, 3000); };
+  ws.onmessage = e=>{
+    const msg = JSON.parse(e.data);
+    if (msg.type==="snapshot") msg.servers.forEach(s=> state[s.id]=s);
+    if (msg.type==="metrics") state[msg.server.id]=msg.server;
+    if (msg.type==="status" && state[msg.id]) state[msg.id].online = msg.online;
+    render();
+  };
+}
+if (token) connect(); else pair();
+</script></body></html>`
