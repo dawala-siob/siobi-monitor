@@ -164,7 +164,7 @@ private val LightScheme = lightColorScheme(
 )
 
 private enum class Tab { HOME, SERVERS, SETTINGS }
-private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME }
+private enum class SettingsPage { NONE, KEY, UPDATE, ABOUT, SERVERS, REALTIME, BACKUP }
 
 class MainActivity : ComponentActivity() {
 
@@ -185,6 +185,7 @@ class MainActivity : ComponentActivity() {
     private var realtimeConnected by mutableStateOf(false)
     private var realtimePaired by mutableStateOf(false)
     private var pairingCode by mutableStateOf<String?>(null)
+    private var reportLines by mutableStateOf<List<String>>(emptyList())
     private var realtimeClient: RealtimeClient? = null
 
     private val autoRefresh = object : Runnable {
@@ -394,6 +395,7 @@ class MainActivity : ComponentActivity() {
             settingsPage == SettingsPage.ABOUT -> "Tentang"
             settingsPage == SettingsPage.SERVERS -> "Kelola Server"
             settingsPage == SettingsPage.REALTIME -> "Realtime"
+            settingsPage == SettingsPage.BACKUP -> "Cadangan"
             tab == Tab.HOME -> "Siobi Monitor"
             tab == Tab.SERVERS -> "Server"
             else -> "Pengaturan"
@@ -492,6 +494,7 @@ class MainActivity : ComponentActivity() {
                             s == SettingsPage.ABOUT -> AboutScreen()
                             s == SettingsPage.SERVERS -> ManageServersScreen()
                             s == SettingsPage.REALTIME -> RealtimeScreen()
+                            s == SettingsPage.BACKUP -> BackupScreen()
                             t == Tab.HOME -> HomeScreen { detailId = it }
                             t == Tab.SERVERS -> ServersScreen { detailId = it }
                             else -> SettingsScreen { settingsPage = it }
@@ -523,6 +526,7 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.fillMaxSize()
             ) {
                 item { HeroCard(avgScore, online.size) }
+                item { ReportCard() }
                 if (!hasRsa) {
                     item {
                         NoticeCard(
@@ -1130,6 +1134,14 @@ class MainActivity : ComponentActivity() {
                             else -> "Belum terhubung ke backend"
                         }
                     ) { onOpen(SettingsPage.REALTIME) }
+                    HorizontalDivider(
+                        Modifier.padding(start = 72.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant)
+                    SettingsRow(
+                        icon = R.drawable.ic_copy,
+                        title = "Cadangan",
+                        subtitle = "Ekspor/impor daftar server"
+                    ) { onOpen(SettingsPage.BACKUP) }
                 }
             }
             item {
@@ -1822,6 +1834,179 @@ class MainActivity : ComponentActivity() {
                         onClick = { unpairRealtime() },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Putuskan realtime") }
+                }
+            }
+        }
+    }
+
+
+    // -----------------------------------------------------------------------
+    // Cadangan daftar server + laporan 24 jam.
+    // -----------------------------------------------------------------------
+
+    private fun exportBackupJson(): String {
+        val arr = org.json.JSONArray()
+        for (server in servers) {
+            arr.put(org.json.JSONObject()
+                .put("id", server.id).put("name", server.name)
+                .put("role", server.role).put("host", server.host)
+                .put("user", server.user).put("accent", server.accent))
+        }
+        return org.json.JSONObject()
+            .put("app", "siobi-monitor")
+            .put("servers", arr)
+            .put("backendUrl", backendUrl)
+            .toString(2)
+    }
+
+    private fun importBackupJson(text: String): Boolean {
+        return try {
+            val root = org.json.JSONObject(text)
+            val arr = root.getJSONArray("servers")
+            val imported = (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                ServerConfig(o.getString("id"), o.getString("name"),
+                    o.optString("role"), o.getString("host"),
+                    o.getString("user"), o.optInt("accent", 0xFF5B8DEF.toInt()))
+            }
+            servers = imported
+            persistServers()
+            val url = root.optString("backendUrl")
+            if (url.isNotBlank()) {
+                getSharedPreferences("realtime", Context.MODE_PRIVATE)
+                    .edit().putString("backendUrl", url).apply()
+            }
+            refresh()
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    @Composable
+    private fun BackupScreen() {
+        var status by remember { mutableStateOf<String?>(null) }
+        val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts
+                .CreateDocument("application/json")
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    contentResolver.openOutputStream(uri)?.use {
+                        it.write(exportBackupJson().toByteArray())
+                    }
+                    status = "Cadangan tersimpan: ${servers.size} server."
+                } catch (e: Exception) {
+                    status = "Gagal menyimpan cadangan."
+                }
+            }
+        }
+        val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            if (uri != null) {
+                try {
+                    val text = contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.readText() ?: ""
+                    status = if (importBackupJson(text))
+                        "Impor berhasil: ${servers.size} server dimuat."
+                    else "Berkas cadangan tidak dikenali."
+                } catch (e: Exception) {
+                    status = "Gagal membaca berkas cadangan."
+                }
+            }
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+                ) {
+                    Column(Modifier.padding(18.dp)) {
+                        Text("Cadangan daftar server",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Text("Ekspor menyimpan ${servers.size} server dan alamat " +
+                            "backend ke berkas JSON. Kunci SSH privat dan token " +
+                            "tidak ikut diekspor. Impor mengganti daftar server " +
+                            "saat ini dengan isi berkas.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        status?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            item {
+                Button(
+                    onClick = { exportLauncher.launch("siobi-monitor-cadangan.json") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Ekspor cadangan") }
+            }
+            item {
+                OutlinedButton(
+                    onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Impor cadangan") }
+            }
+        }
+    }
+
+    private fun fetchReport() {
+        val token = getSharedPreferences("realtime", Context.MODE_PRIVATE)
+            .getString("token", null) ?: return
+        if (backendUrl.isBlank()) return
+        Thread {
+            try {
+                val conn = (java.net.URL("$backendUrl/api/report?token=$token")
+                    .openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                val root = org.json.JSONObject(
+                    conn.inputStream.bufferedReader().readText())
+                val arr = root.getJSONArray("servers")
+                val lines = (0 until arr.length()).map { i ->
+                    val r = arr.getJSONObject(i)
+                    val name = servers.firstOrNull { it.id == r.getString("id") }
+                        ?.name ?: r.getString("id")
+                    String.format(Locale.US,
+                        "%s — uptime %.0f%% · CPU rata-rata %.0f%% (maks %.0f%%) · RAM maks %.0f%%",
+                        name, r.optDouble("uptimePct"), r.optDouble("avgCpu"),
+                        r.optDouble("maxCpu"), r.optDouble("maxRam"))
+                }.sorted()
+                mainHandler.post { reportLines = lines }
+            } catch (e: Exception) {
+                // Laporan gagal diambil; kartu menampilkan keadaan terakhir.
+            }
+        }.start()
+    }
+
+    @Composable
+    private fun ReportCard() {
+        LaunchedEffect(Unit) { fetchReport() }
+        if (reportLines.isEmpty()) return
+        Card(
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+        ) {
+            Column(Modifier.padding(18.dp)) {
+                Text("Laporan 24 jam terakhir",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                reportLines.forEach { line ->
+                    Text(line, style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
                 }
             }
         }

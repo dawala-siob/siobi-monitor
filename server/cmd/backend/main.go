@@ -32,6 +32,7 @@ type ServerState struct {
 }
 
 type HistoryPoint struct {
+	ID         string  `json:"id,omitempty"`
 	Ts         int64   `json:"ts"`
 	CpuPercent float64 `json:"cpuPercent"`
 	RamPercent float64 `json:"ramPercent"`
@@ -70,10 +71,12 @@ func main() {
 	}
 	os.MkdirAll(dataDir, 0o700)
 	h.loadTokens()
+	h.loadHistory()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/push", handlePush)
 	mux.HandleFunc("/api/state", handleState)
+	mux.HandleFunc("/api/report", handleReport)
 	mux.HandleFunc("/api/pair", handlePair)
 	mux.HandleFunc("/api/pair/", handlePairStatus)
 	mux.HandleFunc("/ws", handleWS)
@@ -137,11 +140,22 @@ func handlePush(w http.ResponseWriter, r *http.Request) {
 	if probe.RamTotalGb > 0 {
 		ramPct = probe.RamUsedGb / probe.RamTotalGb * 100
 	}
-	st.History = append(st.History, HistoryPoint{now, probe.CpuPercent, ramPct})
-	if len(st.History) > 720 {
-		st.History = st.History[len(st.History)-720:]
+	point := HistoryPoint{probe.ID, now, probe.CpuPercent, ramPct}
+	st.History = append(st.History, point)
+	appendHistoryFile(point)
+	cutoff := now - 24*3600
+	for len(st.History) > 0 && st.History[0].Ts < cutoff {
+		st.History = st.History[1:]
 	}
 	snapshot := *st
+	if len(snapshot.History) > 1440 {
+		down := make([]HistoryPoint, 0, 1440)
+		step := len(snapshot.History) / 1440
+		for i := 0; i < len(snapshot.History); i += step {
+			down = append(down, snapshot.History[i])
+		}
+		snapshot.History = down
+	}
 	h.mu.Unlock()
 
 	h.broadcast(map[string]any{"type": "metrics", "server": snapshot})
@@ -262,7 +276,16 @@ func (h *hub) snapshot() []ServerState {
 	defer h.mu.Unlock()
 	out := make([]ServerState, 0, len(h.servers))
 	for _, st := range h.servers {
-		out = append(out, *st)
+		cp := *st
+		if len(cp.History) > 1440 {
+			down := make([]HistoryPoint, 0, 1440)
+			step := len(cp.History) / 1440
+			for i := 0; i < len(cp.History); i += step {
+				down = append(down, cp.History[i])
+			}
+			cp.History = down
+		}
+		out = append(out, cp)
 	}
 	return out
 }
@@ -486,3 +509,112 @@ function connect(){
 }
 if (token) connect(); else pair();
 </script></body></html>`
+
+// ------------------------------------------------------- riwayat persisten
+
+var historyMu sync.Mutex
+
+func appendHistoryFile(point HistoryPoint) {
+	historyMu.Lock()
+	defer historyMu.Unlock()
+	f, err := os.OpenFile(filepath.Join(dataDir, "history.jsonl"),
+		os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	raw, _ := json.Marshal(point)
+	f.Write(append(raw, '\n'))
+	f.Close()
+}
+
+func (h *hub) loadHistory() {
+	raw, err := os.ReadFile(filepath.Join(dataDir, "history.jsonl"))
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Unix() - 24*3600
+	kept := []HistoryPoint{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if line == "" {
+			continue
+		}
+		var point HistoryPoint
+		if json.Unmarshal([]byte(line), &point) != nil || point.Ts < cutoff {
+			continue
+		}
+		kept = append(kept, point)
+		st, ok := h.servers[point.ID]
+		if !ok {
+			st = &ServerState{ID: point.ID}
+			h.servers[point.ID] = st
+		}
+		st.History = append(st.History, point)
+		if point.Ts > st.LastSeen {
+			st.LastSeen = point.Ts
+		}
+	}
+	// Tulis ulang berkas hanya dengan 24 jam terakhir (rotasi).
+	var buf strings.Builder
+	for _, point := range kept {
+		raw, _ := json.Marshal(point)
+		buf.Write(raw)
+		buf.WriteByte('\n')
+	}
+	os.WriteFile(filepath.Join(dataDir, "history.jsonl"),
+		[]byte(buf.String()), 0o600)
+	log.Printf("riwayat dimuat: %d titik", len(kept))
+}
+
+// ------------------------------------------------------------ laporan 24 jam
+
+func handleReport(w http.ResponseWriter, r *http.Request) {
+	if !h.validClient(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	now := time.Now().Unix()
+	type report struct {
+		ID          string  `json:"id"`
+		Online      bool    `json:"online"`
+		UptimePct   float64 `json:"uptimePct"`
+		AvgCpu      float64 `json:"avgCpu"`
+		MaxCpu      float64 `json:"maxCpu"`
+		AvgRam      float64 `json:"avgRam"`
+		MaxRam      float64 `json:"maxRam"`
+		Points      int     `json:"points"`
+	}
+	h.mu.Lock()
+	reports := []report{}
+	for id, st := range h.servers {
+		rep := report{ID: id, Online: st.Online, Points: len(st.History)}
+		if len(st.History) > 0 {
+			var sumCpu, sumRam float64
+			for _, point := range st.History {
+				sumCpu += point.CpuPercent
+				sumRam += point.RamPercent
+				if point.CpuPercent > rep.MaxCpu {
+					rep.MaxCpu = point.CpuPercent
+				}
+				if point.RamPercent > rep.MaxRam {
+					rep.MaxRam = point.RamPercent
+				}
+			}
+			rep.AvgCpu = sumCpu / float64(len(st.History))
+			rep.AvgRam = sumRam / float64(len(st.History))
+			// Perkiraan uptime: titik diterima vs titik yang diharapkan
+			// sejak titik pertama (agent push tiap 5 detik).
+			span := now - st.History[0].Ts
+			if span > 0 {
+				expected := float64(span) / 5
+				rep.UptimePct = float64(len(st.History)) / expected * 100
+				if rep.UptimePct > 100 {
+					rep.UptimePct = 100
+				}
+			}
+		}
+		reports = append(reports, rep)
+	}
+	h.mu.Unlock()
+	json.NewEncoder(w).Encode(map[string]any{
+		"generatedAt": now, "servers": reports})
+}

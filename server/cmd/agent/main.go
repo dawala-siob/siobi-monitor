@@ -213,6 +213,8 @@ func collect(id, hostname string, services []string) Metrics {
 			active = strings.TrimSpace(string(out)) == "active"
 		} else if out, err := exec.Command("rc-service", name, "status").Output(); err == nil {
 			active = strings.Contains(string(out), "started")
+		} else if out, err := exec.Command("/etc/init.d/"+name, "status").Output(); err == nil {
+			active = strings.Contains(string(out), "running")
 		}
 		m.Services = append(m.Services, Service{Name: name, Active: active})
 	}

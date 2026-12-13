@@ -29,6 +29,8 @@ object LiveState {
 class RealtimeService : Service() {
     private var client: RealtimeClient? = null
     private val downServices = mutableSetOf<String>()
+    private val thresholdCount = mutableMapOf<String, Int>()
+    private val thresholdAlerted = mutableSetOf<String>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -70,6 +72,8 @@ class RealtimeService : Service() {
                             alert(key, "Service pulih di $id", "$name jalan lagi.")
                         }
                     }
+                    checkThreshold(id, "disk", metrics.diskUsedPct, 85)
+                    checkThreshold(id, "RAM", metrics.ramUsedPct, 90)
                     updateStatus()
                 },
                 onOffline = { id ->
@@ -95,6 +99,26 @@ class RealtimeService : Service() {
         client = null
         LiveState.connected = false
         super.onDestroy()
+    }
+
+    private fun checkThreshold(id: String, label: String, pct: Int, limit: Int) {
+        val key = "$id/$label"
+        if (pct > limit) {
+            val count = (thresholdCount[key] ?: 0) + 1
+            thresholdCount[key] = count
+            // Bertahan sekitar 1 menit (12 kiriman x 5 detik).
+            if (count >= 12 && key !in thresholdAlerted) {
+                thresholdAlerted += key
+                alert(key, "$label $id $pct%",
+                    "$label di $id melewati $limit% selama semenit. Perlu dibersihkan.")
+            }
+        } else {
+            thresholdCount[key] = 0
+            if (key in thresholdAlerted && pct <= limit - 5) {
+                thresholdAlerted -= key
+                alert(key, "$label $id normal lagi", "$label di $id turun ke $pct%.")
+            }
+        }
     }
 
     private fun updateStatus() {
