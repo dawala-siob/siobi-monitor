@@ -2221,6 +2221,56 @@ class MainActivity : ComponentActivity() {
                         actionLabel = null)
                 }
             }
+            val secured = liveExtras.entries
+                .filter { it.value.security != null }
+            if (secured.isNotEmpty()) {
+                item {
+                    Text("Keamanan",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                }
+                items(secured, key = { "sec-" + it.key }) { (id, live) ->
+                    val sec = live.security!!
+                    val danger = sec.judolHits > 0 || !sec.integrityOk
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (danger)
+                                scheme.errorContainer
+                            else scheme.surfaceContainerLow)
+                    ) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text(
+                                servers.firstOrNull { it.id == id }?.name
+                                    ?: id,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold)
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "Percobaan eksploitasi hari ini: " +
+                                    "${sec.exploitToday} · IP terblokir: " +
+                                    "${sec.bannedIps}",
+                                style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                when {
+                                    sec.judolHits > 0 ->
+                                        "PERINGATAN: ${sec.judolHits} berkas " +
+                                            "mengandung kata judol!"
+                                    !sec.integrityOk ->
+                                        "PERINGATAN: ${sec.changedFiles} " +
+                                            "berkas web berubah dari baseline!"
+                                    else ->
+                                        "Berkas web utuh · tidak ada jejak judol"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (danger)
+                                    FontWeight.Bold else FontWeight.Normal,
+                                color = if (danger) scheme.error
+                                    else scheme.primary)
+                        }
+                    }
+                }
+            }
             if (webChecks.isNotEmpty()) {
                 item {
                     Text("Website",

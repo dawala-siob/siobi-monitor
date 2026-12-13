@@ -72,6 +72,16 @@ class RealtimeService : Service() {
                             alert(key, "Service pulih di $id", "$name jalan lagi.")
                         }
                     }
+                    extra.security?.let { sec ->
+                        if (sec.judolHits > 0) {
+                            alert("judol-$id", "Jejak judol di $id",
+                                "${sec.judolHits} berkas mengandung kata judol. Periksa segera.")
+                        }
+                        if (!sec.integrityOk) {
+                            alert("integrity-$id", "Berkas web berubah di $id",
+                                "${sec.changedFiles} berkas berbeda dari baseline.")
+                        }
+                    }
                     checkThreshold(id, "disk", metrics.diskUsedPct, 85)
                     checkThreshold(id, "RAM", metrics.ramUsedPct, 90)
                     updateStatus()

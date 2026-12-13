@@ -28,6 +28,15 @@ type Process struct {
 	RssMb float64 `json:"rssMb"`
 }
 
+type Security struct {
+	BannedIps     int   `json:"bannedIps"`
+	ExploitToday  int   `json:"exploitToday"`
+	JudolHits     int   `json:"judolHits"`
+	IntegrityOk   bool  `json:"integrityOk"`
+	ChangedFiles  int   `json:"changedFiles"`
+	ScannedAt     int64 `json:"scannedAt"`
+}
+
 type Metrics struct {
 	ID           string    `json:"id"`
 	Hostname     string    `json:"hostname"`
@@ -47,6 +56,7 @@ type Metrics struct {
 	TempC        float64   `json:"tempC"`
 	Services     []Service `json:"services"`
 	TopProcesses []Process `json:"topProcesses"`
+	Security     *Security `json:"security,omitempty"`
 }
 
 var (
@@ -223,6 +233,7 @@ func collect(id, hostname string, services []string) Metrics {
 	}
 
 	m.TopProcesses = topProcesses(5)
+	m.Security = readSecurity()
 	return m
 }
 
@@ -266,3 +277,15 @@ func topProcesses(n int) []Process {
 }
 
 var _ = fmt.Sprintf
+
+func readSecurity() *Security {
+	data, err := os.ReadFile("/var/lib/siobi-monitor/security.json")
+	if err != nil {
+		return nil
+	}
+	var sec Security
+	if json.Unmarshal(data, &sec) != nil {
+		return nil
+	}
+	return &sec
+}

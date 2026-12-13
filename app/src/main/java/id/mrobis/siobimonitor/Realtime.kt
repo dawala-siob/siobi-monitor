@@ -18,7 +18,13 @@ data class LiveExtra(
     val services: List<Pair<String, Boolean>>,
     val topProcesses: List<Pair<String, Double>>,
     val historyCpu: List<Double> = emptyList(),
-    val historyRam: List<Double> = emptyList()
+    val historyRam: List<Double> = emptyList(),
+    val security: SecurityInfo? = null
+)
+
+data class SecurityInfo(
+    val bannedIps: Int, val exploitToday: Int, val judolHits: Int,
+    val integrityOk: Boolean, val changedFiles: Int
 )
 
 object RealtimeParser {
@@ -78,7 +84,16 @@ object RealtimeParser {
             services = services,
             topProcesses = procs,
             historyCpu = histCpu,
-            historyRam = histRam
+            historyRam = histRam,
+            security = m.optJSONObject("security")?.let { sec ->
+                SecurityInfo(
+                    bannedIps = sec.optInt("bannedIps"),
+                    exploitToday = sec.optInt("exploitToday"),
+                    judolHits = sec.optInt("judolHits"),
+                    integrityOk = sec.optBoolean("integrityOk", true),
+                    changedFiles = sec.optInt("changedFiles")
+                )
+            }
         )
         return metrics to extra
     }
