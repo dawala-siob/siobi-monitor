@@ -220,7 +220,8 @@ func collect(id, hostname string, services []string) Metrics {
 		}
 		active := false
 		if out, err := exec.Command("systemctl", "is-active", name).Output(); err == nil {
-			active = strings.TrimSpace(string(out)) == "active"
+			state := strings.TrimSpace(string(out))
+			active = state == "active" || state == "reloading"
 		} else if out, err := exec.Command("rc-service", name, "status").Output(); err == nil {
 			active = strings.Contains(string(out), "started")
 		} else if _, err := exec.Command("/etc/init.d/"+name, "status").Output(); err == nil {
