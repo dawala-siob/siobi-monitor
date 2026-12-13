@@ -114,7 +114,8 @@ class RealtimeClient(
     private val token: String,
     private val onMetrics: (String, Metrics, LiveExtra) -> Unit,
     private val onOffline: (String) -> Unit,
-    private val onCheck: (String, Boolean) -> Unit = { _, _ -> },
+    private val onCheck: (String, Boolean, Boolean, String) -> Unit =
+        { _, _, _, _ -> },
     private val onConnection: (Boolean) -> Unit
 ) {
     private val client = OkHttpClient.Builder()

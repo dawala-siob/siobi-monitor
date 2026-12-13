@@ -1981,7 +1981,8 @@ class MainActivity : ComponentActivity() {
 
     private data class WebCheck(
         val id: String, val name: String, val url: String, val up: Boolean,
-        val status: Int, val latencyMs: Long, val certDays: Int
+        val status: Int, val latencyMs: Long, val certDays: Int,
+        val cloaked: Boolean = false, val ogTitle: String = ""
     )
 
     private fun realtimeToken(): String? =
@@ -2006,7 +2007,9 @@ class MainActivity : ComponentActivity() {
                     WebCheck(c.getString("id"), c.optString("name"),
                         c.optString("url"), c.optBoolean("up"),
                         c.optInt("status"), c.optLong("latencyMs"),
-                        c.optInt("certDays", -1))
+                        c.optInt("certDays", -1),
+                        c.optBoolean("cloaked"),
+                        c.optString("ogTitle"))
                 }
                 mainHandler.post { webChecks = list }
             } catch (e: Exception) {
@@ -2301,6 +2304,15 @@ class MainActivity : ComponentActivity() {
                                 Text(check.url,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = scheme.onSurfaceVariant)
+                                if (check.cloaked) {
+                                    Text("PERINGATAN CLOAKING JUDOL: " +
+                                        "pratinjau WhatsApp menampilkan \"" +
+                                        check.ogTitle + "\"",
+                                        style = MaterialTheme.typography
+                                            .bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.error)
+                                }
                             }
                             Column(horizontalAlignment = Alignment.End) {
                                 Text(if (check.up) "${check.latencyMs} ms"

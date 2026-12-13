@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -650,6 +651,8 @@ type webCheck struct {
 	CertDays  int    `json:"certDays"`
 	CheckedAt int64  `json:"checkedAt"`
 	Error     string `json:"error,omitempty"`
+	Cloaked   bool   `json:"cloaked"`
+	OgTitle   string `json:"ogTitle,omitempty"`
 }
 
 var (
@@ -736,8 +739,15 @@ func runCheck(c *webCheck) {
 	start := time.Now()
 	resp, err := client.Get(c.URL)
 	latency := time.Since(start).Milliseconds()
+	cloaked, ogTitle := false, ""
+	if err == nil {
+		cloaked, ogTitle = checkCloaking(c.URL)
+	}
 	checksMu.Lock()
 	wasUp, hadChecked := c.Up, c.CheckedAt > 0
+	wasCloaked := c.Cloaked
+	c.Cloaked = cloaked
+	c.OgTitle = ogTitle
 	c.LatencyMs = latency
 	c.CheckedAt = time.Now().Unix()
 	c.CertDays = -1
@@ -756,7 +766,7 @@ func runCheck(c *webCheck) {
 	up := c.Up
 	saveChecksLocked()
 	checksMu.Unlock()
-	if hadChecked && wasUp != up {
+	if hadChecked && (wasUp != up || wasCloaked != cloaked) {
 	h.broadcast(map[string]interface{}{"type": "check", "check": c})
 	}
 }
@@ -772,4 +782,74 @@ func checkLoop() {
 		}
 		time.Sleep(60 * time.Second)
 	}
+}
+
+var judolWords = []string{"judol", "togel", "slotgacor", "situsslot",
+	"daftarslot", "casino", "bandartogel", "bandarslot", "pokeronline",
+	"roulette", "baccarat", "maxwin", "rtpslot", "linkslot", "slot88",
+	"slot777", "gacor"}
+
+// normalizeText membongkar samaran leetspeak: t0g3l -> togel.
+func normalizeText(text string) string {
+	replacer := strings.NewReplacer(
+		"0", "o", "1", "i", "3", "e", "4", "a", "5", "s", "7", "t",
+		"@", "a", "$", "s", "!", "i")
+	lower := replacer.Replace(strings.ToLower(text))
+	var b strings.Builder
+	for _, r := range lower {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func containsJudol(text string) bool {
+	normalized := normalizeText(text)
+	for _, word := range judolWords {
+		if strings.Contains(normalized, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkCloaking meniru perayap WhatsApp/Facebook dan memeriksa judul
+// pratinjau tautan; penyerang judol sering menyajikan judul berbeda
+// khusus ke perayap ini.
+func checkCloaking(url string) (bool, string) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return false, ""
+	}
+	req.Header.Set("User-Agent",
+		"facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)")
+	client := &http.Client{Timeout: 15 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false, ""
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
+	html := string(body)
+	extract := func(pattern string) string {
+		re := regexp.MustCompile(pattern)
+		if m := re.FindStringSubmatch(html); len(m) > 1 {
+			return m[1]
+		}
+		return ""
+	}
+	title := extract(`(?is)<title[^>]*>([^<]*)</title>`)
+	ogTitle := extract(`(?is)property=["']og:title["'][^>]*content=["']([^"']*)["']`)
+	if ogTitle == "" {
+		ogTitle = extract(`(?is)content=["']([^"']*)["'][^>]*property=["']og:title["']`)
+	}
+	ogDesc := extract(`(?is)property=["']og:description["'][^>]*content=["']([^"']*)["']`)
+	preview := ogTitle
+	if preview == "" {
+		preview = title
+	}
+	cloaked := containsJudol(title) || containsJudol(ogTitle) ||
+		containsJudol(ogDesc)
+	return cloaked, preview
 }
