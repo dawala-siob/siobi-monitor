@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -1059,12 +1060,22 @@ class MainActivity : ComponentActivity() {
     // -----------------------------------------------------------------------
 
     @Composable
+    @androidx.compose.foundation.ExperimentalFoundationApi
     private fun DetailScreen(server: ServerConfig, m: Metrics?) {
         var actionOutput by remember { mutableStateOf<String?>(null) }
         var detailTab by remember { mutableStateOf(0) }
         var confirmRestart by remember { mutableStateOf<String?>(null) }
                                 var fabMenu by remember { mutableStateOf(false) }
                                 var newFolder by remember { mutableStateOf(false) }
+                                var pendingUpload by remember {
+                                    mutableStateOf<android.net.Uri?>(null) }
+                                val uploadLauncher = androidx.activity.compose
+                                    .rememberLauncherForActivityResult(
+                                        androidx.activity.result.contract
+                                            .ActivityResultContracts
+                                            .OpenDocument()) { uri ->
+                                        pendingUpload = uri
+                                    }
         var filePath by remember { mutableStateOf("/var/log") }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
@@ -1422,6 +1433,58 @@ class MainActivity : ComponentActivity() {
                                     mutableStateOf("0644") }
                                 var editMode by remember {
                                     mutableStateOf(false) }
+                                var selected by remember {
+                                    mutableStateOf(setOf<String>()) }
+                                LaunchedEffect(pendingUpload) {
+                                    val uri = pendingUpload
+                                    if (uri != null) {
+                                        pendingUpload = null
+                                            Thread {
+                                                try {
+                                                    var name = "berkas"
+                                                    contentResolver.query(uri,
+                                                        null, null, null,
+                                                        null)?.use { c ->
+                                                        if (c.moveToFirst()) {
+                                                            val i = c
+                                                                .getColumnIndex(
+                                                                    android.provider
+                                                                        .OpenableColumns
+                                                                        .DISPLAY_NAME)
+                                                            if (i >= 0) {
+                                                                name = c
+                                                                    .getString(i)
+                                                            }
+                                                        }
+                                                    }
+                                                    val bytes =
+                                                        contentResolver
+                                                            .openInputStream(
+                                                                uri)?.readBytes()
+                                                            ?: ByteArray(0)
+                                                    SftpClient.write(
+                                                        this@MainActivity,
+                                                        server,
+                                                        filePath.trimEnd(
+                                                            '/') + "/" +
+                                                            name, bytes)
+                                                    val lines = SftpClient
+                                                        .list(
+                                                            this@MainActivity,
+                                                            server, filePath)
+                                                    mainHandler.post {
+                                                        fileList = lines
+                                                    }
+                                                } catch (e: Exception) {
+                                                    mainHandler.post {
+                                                        actionOutput =
+                                                            "Unggah gagal: " +
+                                                                e.message
+                                                    }
+                                                }
+                                            }.start()
+                                        }
+                                    }
                                 fun openDir(path: String) {
                                     filePath = path
                                     actionOutput = "Memuat…"
@@ -1838,6 +1901,51 @@ class MainActivity : ComponentActivity() {
                                                     menuFor = null
                                                 }) { Text("Ubah izin (chmod)") }
                                                 TextButton(onClick = {
+                                                    menuFor = null
+                                                    Thread {
+                                                        try {
+                                                            if (parts[1]
+                                                                .endsWith(
+                                                                    ".tar.gz") ||
+                                                                parts[1]
+                                                                    .endsWith(
+                                                                        ".zip")) {
+                                                                SftpClient
+                                                                    .extract(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        filePath,
+                                                                        parts[1])
+                                                            } else {
+                                                                SftpClient
+                                                                    .compress(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        filePath,
+                                                                        parts[1])
+                                                            }
+                                                            mainHandler.post {
+                                                                openDir(
+                                                                    filePath)
+                                                            }
+                                                        } catch (
+                                                            e: Exception) {
+                                                            mainHandler.post {
+                                                                actionOutput =
+                                                                    "Gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }) {
+                                                    Text(if (parts[1]
+                                                        .endsWith(".tar.gz") ||
+                                                        parts[1].endsWith(
+                                                            ".zip"))
+                                                        "Ekstrak di sini"
+                                                    else "Kompres .tar.gz")
+                                                }
+                                                TextButton(onClick = {
                                                     deleteFor = parts
                                                     menuFor = null
                                                 }) {
@@ -2024,6 +2132,40 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme
                                             .onSurfaceVariant)
                                 }
+                                if (selected.isNotEmpty()) {
+                                    Row(verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                        Text("${selected.size} dipilih",
+                                            Modifier.weight(1f),
+                                            fontWeight = FontWeight.Bold)
+                                        TextButton(onClick = {
+                                            val targets = selected
+                                            selected = emptySet()
+                                            Thread {
+                                                targets.forEach { name ->
+                                                    runCatching {
+                                                        SftpClient.delete(
+                                                            this@MainActivity,
+                                                            server,
+                                                            filePath.trimEnd(
+                                                                '/') + "/" +
+                                                                name, false)
+                                                    }
+                                                }
+                                                mainHandler.post {
+                                                    openDir(filePath)
+                                                }
+                                            }.start()
+                                        }) {
+                                            Text("Hapus",
+                                                color = MaterialTheme
+                                                    .colorScheme.error)
+                                        }
+                                        TextButton(onClick = {
+                                            selected = emptySet() }) {
+                                            Text("Batal") }
+                                    }
+                                }
                                 val shownSorted = if (sortAsc) shown
                                     else shown.reversed()
                                 AnimatedContent(targetState = filePath,
@@ -2058,12 +2200,29 @@ class MainActivity : ComponentActivity() {
                                             .format(java.util.Date(
                                                 mtime * 1000)) else ""
                                     Surface(onClick = {
-                                        val next = filePath.trimEnd('/') +
-                                            "/" + parts[1]
-                                        if (isDir) openDir(next)
-                                        else openFile(next)
-                                    }, color = Color.Transparent,
-                                        modifier = Modifier.fillMaxWidth()) {
+                                        if (selected.isNotEmpty()) {
+                                            selected = if (parts[1] in
+                                                selected) selected -
+                                                parts[1]
+                                            else selected + parts[1]
+                                        } else {
+                                            val next = filePath
+                                                .trimEnd('/') + "/" +
+                                                parts[1]
+                                            if (isDir) openDir(next)
+                                            else openFile(next)
+                                        }
+                                    }, color = if (parts[1] in selected)
+                                        MaterialTheme.colorScheme
+                                            .primaryContainer
+                                    else Color.Transparent,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .combinedClickable(
+                                                onClick = {},
+                                                onLongClick = {
+                                                    selected = selected +
+                                                        parts[1]
+                                                })) {
                                         Row(Modifier.padding(
                                             vertical = 10.dp),
                                             verticalAlignment =
@@ -2135,9 +2294,8 @@ class MainActivity : ComponentActivity() {
                                             Spacer(Modifier.height(6.dp))
                                             AssistChip(onClick = {
                                                 fabMenu = false
-                                                actionOutput =
-                                                    "Unggah: pilih berkas " +
-                                                        "dari menu berikutnya."
+                                                uploadLauncher.launch(
+                                                    arrayOf("*/*"))
                                             }, label = {
                                                 Text("Unggah Berkas") })
                                             Spacer(Modifier.height(6.dp))

@@ -438,6 +438,55 @@ object SftpClient {
         write(context, server, "$path.bak", bytes)
     }
 
+    private fun exec(context: Context, server: ServerConfig,
+        command: String): String {
+        val ch = session(context, server)
+            .openChannel("exec") as ChannelExec
+        ch.setCommand(command)
+        val input = ch.inputStream
+        ch.connect(8000)
+        val out = StringBuilder()
+        val buf = ByteArray(4096)
+        while (!ch.isClosed || input.available() > 0) {
+            while (input.available() > 0) {
+                val n = input.read(buf)
+                if (n < 0) break
+                out.append(String(buf, 0, n))
+            }
+            Thread.sleep(50)
+        }
+        val status = ch.exitStatus
+        ch.disconnect()
+        if (status != 0) throw Exception(
+            "Perintah gagal ($status): $out")
+        return out.toString()
+    }
+
+    private fun quote(path: String) =
+        "'" + path.replace("'", "'\\''") + "'"
+
+    fun compress(context: Context, server: ServerConfig,
+        dir: String, name: String) {
+        val cleanDir = guard(dir)
+            ?: throw Exception("Path ditolak.")
+        exec(context, server, "cd " + quote(cleanDir) +
+            " && tar -czf " + quote("$name.tar.gz") +
+            " -- " + quote(name))
+    }
+
+    fun extract(context: Context, server: ServerConfig,
+        dir: String, name: String) {
+        val cleanDir = guard(dir)
+            ?: throw Exception("Path ditolak.")
+        val cmd = when {
+            name.endsWith(".tar.gz") || name.endsWith(".tgz") ->
+                "tar -xzf " + quote(name)
+            name.endsWith(".zip") -> "unzip -o " + quote(name)
+            else -> throw Exception("Format tidak didukung.")
+        }
+        exec(context, server, "cd " + quote(cleanDir) + " && " + cmd)
+    }
+
     fun readTail(context: Context, server: ServerConfig,
         path: String): String {
         val clean = guard(path)
