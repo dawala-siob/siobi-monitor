@@ -1080,6 +1080,9 @@ class MainActivity : ComponentActivity() {
         var clipPath by remember { mutableStateOf<String?>(null) }
         var clipMove by remember { mutableStateOf(false) }
         var transferring by remember { mutableStateOf(false) }
+        var newFile by remember { mutableStateOf(false) }
+        var newFileName by remember { mutableStateOf("") }
+        var propsFor by remember { mutableStateOf<List<String>?>(null) }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1975,6 +1978,10 @@ class MainActivity : ComponentActivity() {
                                                             "Tempel dari +."
                                                 }) { Text("Pindah") }
                                                 TextButton(onClick = {
+                                                    propsFor = parts
+                                                    menuFor = null
+                                                }) { Text("Properti") }
+                                                TextButton(onClick = {
                                                     deleteFor = parts
                                                     menuFor = null
                                                 }) {
@@ -2204,6 +2211,97 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme
                                             .onSurfaceVariant)
                                 }
+                                if (newFile) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            newFile = false },
+                                        title = { Text("Berkas baru") },
+                                        text = {
+                                            OutlinedTextField(newFileName,
+                                                { newFileName = it },
+                                                label = {
+                                                    Text("Nama berkas") },
+                                                singleLine = true)
+                                        },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                val name = newFileName.trim()
+                                                newFile = false
+                                                if (name.isNotEmpty()) {
+                                                    Thread {
+                                                        try {
+                                                            SftpClient.write(
+                                                                this@MainActivity,
+                                                                server,
+                                                                filePath
+                                                                    .trimEnd(
+                                                                        '/') +
+                                                                    "/" + name,
+                                                                ByteArray(0))
+                                                            mainHandler.post {
+                                                                openDir(
+                                                                    filePath)
+                                                            }
+                                                        } catch (
+                                                            e: Exception) {
+                                                            mainHandler.post {
+                                                                actionOutput =
+                                                                    "Gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }
+                                            }) { Text("Buat") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                newFile = false }) {
+                                                Text("Batal") }
+                                        })
+                                }
+                                propsFor?.let { parts ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            propsFor = null },
+                                        title = { Text(parts[1]) },
+                                        text = {
+                                            val size = parts.getOrNull(2)
+                                                ?.toLongOrNull() ?: 0
+                                            val mtime = parts.getOrNull(3)
+                                                ?.toLongOrNull() ?: 0
+                                            val perm = parts.getOrNull(4)
+                                                ?.toIntOrNull()?.let {
+                                                    "0" + Integer
+                                                        .toOctalString(
+                                                            it and 0x1FF)
+                                                        .padStart(3, '0')
+                                                } ?: "-"
+                                            Text("Jenis: " + (if (
+                                                parts[0] == "d") "Folder"
+                                            else "Berkas") +
+                                                "\nUkuran: " + size +
+                                                " byte\nDiubah: " +
+                                                if (mtime > 0)
+                                                    java.text
+                                                        .SimpleDateFormat(
+                                                            "dd MMM yyyy HH:mm",
+                                                            java.util.Locale(
+                                                                "id")).format(
+                                                            java.util.Date(
+                                                                mtime * 1000))
+                                                else "-" +
+                                                "\nIzin: " + perm +
+                                                "\nPath: " + filePath
+                                                    .trimEnd('/') + "/" +
+                                                parts[1])
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                propsFor = null }) {
+                                                Text("Tutup") }
+                                        })
+                                }
                                 val shownSorted = if (sortAsc) shown
                                     else shown.reversed()
                                 AnimatedContent(targetState = filePath,
@@ -2336,6 +2434,12 @@ class MainActivity : ComponentActivity() {
                                                     arrayOf("*/*"))
                                             }, label = {
                                                 Text("Unggah Berkas") })
+                                            Spacer(Modifier.height(6.dp))
+                                            AssistChip(onClick = {
+                                                fabMenu = false
+                                                newFile = true },
+                                                label = {
+                                                    Text("Buat Berkas Baru") })
                                             Spacer(Modifier.height(6.dp))
                                             if (clipPath != null) {
                                                 AssistChip(onClick = {
