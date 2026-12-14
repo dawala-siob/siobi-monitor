@@ -45,6 +45,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -641,13 +642,12 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 item {
-                    Text(if (attention.isNotEmpty()) "Perlu perhatian"
-                        else "Skor terendah",
+                    Text("Semua server",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                 }
-                items((if (attention.isNotEmpty()) attention else sortedServers().take(3)),
+                items(sortedServers(),
                     key = { it.id }) { server ->
                     ServerRow(server, results[server.id]) { onOpen(server.id) }
                 }
@@ -810,7 +810,7 @@ class MainActivity : ComponentActivity() {
             modifier = Modifier.fillMaxWidth().clickable { onClick() }
         ) {
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 ServerAvatar(server, m)
@@ -844,9 +844,9 @@ class MainActivity : ComponentActivity() {
                     if (live.historyCpu.size >= 2) {
                         val sparkColor = MaterialTheme.colorScheme.primary
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("CPU", style = MaterialTheme.typography.labelSmall,
+                        Text("", style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Canvas(Modifier.size(width = 56.dp, height = 24.dp)) {
+                        Canvas(Modifier.size(width = 44.dp, height = 22.dp)) {
                             val values = live.historyCpu.takeLast(40)
                             val stepX = size.width / (values.size - 1)
                             var prev: Offset? = null

@@ -181,7 +181,7 @@ object Insights {
                 " offline. Sisanya ${entries.size - offline.size} server menjawab normal."
         }
         val worst = entries.minByOrNull { it.second.healthScore }!!
-        val avg = entries.map { it.second.healthScore }.average().roundToInt()
+        val avg = entries.map { it.second.healthScore }.average().toInt()
         return if (worst.second.healthScore >= 85) {
             "Semua ${entries.size} server sehat. Skor rata-rata $avg, terendah ${worst.first.name} (${worst.second.healthScore})."
         } else {
