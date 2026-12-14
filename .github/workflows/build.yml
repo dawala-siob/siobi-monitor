@@ -45,10 +45,12 @@ jobs:
           fi
           CODE=$(grep -oP 'versionCode = \K[0-9]+' app/build.gradle.kts)
           NAME=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          sha256sum SiobiMonitor.apk > SHA256SUMS.txt
+          SHA=$(cut -d' ' -f1 SHA256SUMS.txt)
           cat > version.json <<EOF
-          {"versionCode": $CODE, "versionName": "$NAME", "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/terbaru/SiobiMonitor.apk"}
+          {"versionCode": $CODE, "versionName": "$NAME", "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/terbaru/SiobiMonitor.apk", "sha256": "$SHA"}
           EOF
-          cat version.json
+          cat version.json SHA256SUMS.txt
       - name: Simpan artefak
         uses: actions/upload-artifact@v4
         with:
@@ -56,10 +58,11 @@ jobs:
           path: |
             SiobiMonitor.apk
             version.json
+            SHA256SUMS.txt
       - name: Terbitkan release terbaru
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete terbaru --yes --cleanup-tag || true
-          gh release create terbaru SiobiMonitor.apk version.json --title "Siobi Monitor (terbaru)" --notes "APK dibangun otomatis dari commit ${GITHUB_SHA}."
+          gh release create terbaru SiobiMonitor.apk version.json SHA256SUMS.txt --title "Siobi Monitor (terbaru)" --notes "APK dibangun otomatis dari commit ${GITHUB_SHA}."
