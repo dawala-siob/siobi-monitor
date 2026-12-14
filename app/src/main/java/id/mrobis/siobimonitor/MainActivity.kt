@@ -1217,8 +1217,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (m != null && m.online && detailTab == 0) {
-                item {
+            if (m != null && m.online) {
+                if (detailTab == 0) item {
                     Card(
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(
@@ -1236,7 +1236,7 @@ class MainActivity : ComponentActivity() {
                                 "${Insights.formatGb(m.diskUsedKb)} / " +
                                     Insights.formatGb(m.diskTotalKb))
                             Spacer(Modifier.height(12.dp))
-                            MetricBar("Beban CPU",
+                            MetricBar("Load average",
                                 (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
                                 "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
                         }
@@ -1250,6 +1250,7 @@ class MainActivity : ComponentActivity() {
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(Modifier.padding(18.dp)) {
+                                if (detailTab == 0) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("Realtime dari agent",
                                         style = MaterialTheme.typography.titleMedium,
@@ -1260,6 +1261,7 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(14.dp))
                                 MetricBar("CPU realtime", live.cpuPercent.roundToInt().coerceIn(0, 100),
                                     String.format(Locale("id"), "%.1f%%", live.cpuPercent))
+                                }
                                 if (detailTab == 0 && live.historyCpu.size >= 2) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Riwayat 1 jam — CPU (hijau) · RAM (ungu)",
