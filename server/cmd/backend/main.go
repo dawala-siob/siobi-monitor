@@ -530,15 +530,22 @@ const dashboardHTML = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Siobi Monitor</title>
 <style>
-body{font-family:system-ui,sans-serif;background:#0f141a;color:#e6edf3;margin:0;padding:24px}
-h1{font-size:22px} .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
-.card{background:#1a222c;border-radius:16px;padding:18px}
-.card.off{opacity:.55} .name{font-size:18px;font-weight:700}
-.live{color:#4fd8b4;font-size:12px;font-weight:700} .off-t{color:#ff7b72;font-size:12px;font-weight:700}
-.bar{height:8px;background:#2a3542;border-radius:4px;margin:6px 0 12px}
-.bar i{display:block;height:8px;border-radius:4px;background:#4fd8b4}
-.row{display:flex;justify-content:space-between;font-size:14px;color:#9fb0c0}
-.svc{font-size:13px} .bad{color:#ff7b72}
+:root{--bg:#eef2f6;--card:#fff;--text:#1c2733;--muted:#7a8a99;--track:#e6edf3}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141a;--card:#1a222c;--text:#e6edf3;--muted:#9fb0c0;--track:#2a3542}}
+body{font-family:system-ui,sans-serif;background:var(--bg);color:var(--text);margin:0;padding:24px}
+h1{font-size:22px;margin:0 0 18px}.live{color:#12b76a;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.card{background:var(--card);border-radius:18px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.card.off{opacity:.55}.head{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+.name{font-size:18px;font-weight:700;text-transform:capitalize}.os{color:var(--muted);font-size:12px;text-transform:capitalize}
+.badge{font-size:11px;font-weight:700;color:#12b76a}.badge.off{color:#f04438}
+.rings{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.ring{position:relative;width:72px;height:72px;margin:0 auto}
+.ring svg{transform:rotate(-90deg)}
+.ring .val{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+.rlabel{font-size:12px;color:var(--muted);margin-top:4px}
+.foot{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:14px}
+.svc{font-size:13px;margin-top:4px}.bad{color:#f04438}
 </style></head><body>
 <h1>Siobi Monitor <span class="live" id="conn">menyambung…</span></h1>
 <div class="grid" id="grid"></div>
@@ -556,25 +563,38 @@ async function pair(){
 }
 const state = {};
 function fmtBps(b){ if(b>=1e6) return (b/1e6).toFixed(1)+" MB/s"; if(b>=1e3) return Math.round(b/1e3)+" KB/s"; return Math.round(b)+" B/s"; }
+function ring(pct,label){
+  pct = Math.max(0, Math.min(100, pct||0));
+  const c = pct>=90 ? "#f04438" : pct>=70 ? "#f79009" : "#12b76a";
+  const circ = 2*Math.PI*30;
+  return '<div><div class="ring"><svg width="72" height="72">'
+    +'<circle cx="36" cy="36" r="30" fill="none" stroke="var(--track)" stroke-width="7"/>'
+    +'<circle cx="36" cy="36" r="30" fill="none" stroke="'+c+'" stroke-width="7" stroke-linecap="round" stroke-dasharray="'+circ+'" stroke-dashoffset="'+(circ*(1-pct/100))+'"/>'
+    +'</svg><div class="val">'+pct.toFixed(0)+'%</div></div><div class="rlabel">'+label+'</div></div>';
+}
 function render(){
   const grid = document.getElementById("grid"); grid.innerHTML = "";
   Object.values(state).sort((a,b)=>a.id.localeCompare(b.id)).forEach(s=>{
     const m = s.metrics || {};
     const ramPct = m.ramTotalGb ? m.ramUsedGb/m.ramTotalGb*100 : 0;
     const diskPct = m.diskTotalGb ? m.diskUsedGb/m.diskTotalGb*100 : 0;
+    const loadPct = m.cores ? (m.load1||0)/m.cores*100 : 0;
     const svc = (m.services||[]).map(v=>'<div class="svc '+(v.active?"":"bad")+'">'+(v.active?"●":"○")+" "+v.name+"</div>").join("");
     grid.innerHTML += '<div class="card'+(s.online?"":" off")+'">'
-      +'<div class="name">'+s.id+' <span class="'+(s.online?"live":"off-t")+'">'+(s.online?"LIVE":"OFFLINE")+'</span></div>'
-      +'<div class="row"><span>CPU</span><span>'+(m.cpuPercent||0).toFixed(1)+'%</span></div><div class="bar"><i style="width:'+(m.cpuPercent||0)+'%"></i></div>'
-      +'<div class="row"><span>RAM</span><span>'+ramPct.toFixed(0)+'%</span></div><div class="bar"><i style="width:'+ramPct+'%"></i></div>'
-      +'<div class="row"><span>Disk</span><span>'+diskPct.toFixed(0)+'%</span></div><div class="bar"><i style="width:'+diskPct+'%"></i></div>'
-      +'<div class="row"><span>Jaringan</span><span>↓ '+fmtBps(m.netRxBps||0)+' ↑ '+fmtBps(m.netTxBps||0)+'</span></div>'
+      +'<div class="head"><div><div class="name">'+s.id+'</div><div class="os">'+(m.os||"")+(m.hostname?" · "+m.hostname:"")+'</div></div>'
+      +'<span class="badge'+(s.online?"":" off")+'">'+(s.online?"● LIVE":"○ OFFLINE")+'</span></div>'
+      +'<div class="rings">'
+      + ring(loadPct,"Load") + ring(m.cpuPercent,"CPU")
+      + ring(ramPct,"RAM") + ring(diskPct,"Disk")
+      +'</div>'
+      +'<div class="foot"><span>↓ '+fmtBps(m.netRxBps||0)+' ↑ '+fmtBps(m.netTxBps||0)+'</span>'
+      +'<span>RAM '+(m.ramUsedGb||0).toFixed(1)+'/'+(m.ramTotalGb||0).toFixed(1)+' GB</span></div>'
       + svc + '</div>';
   });
 }
 function connect(){
   const ws = new WebSocket("ws://"+location.host+"/ws?token="+token);
-  ws.onopen = ()=> document.getElementById("conn").textContent = "LIVE";
+  ws.onopen = ()=> document.getElementById("conn").textContent = "● LIVE";
   ws.onclose = ()=>{ document.getElementById("conn").textContent = "putus, menyambung ulang…"; setTimeout(connect, 3000); };
   ws.onmessage = e=>{
     const msg = JSON.parse(e.data);
