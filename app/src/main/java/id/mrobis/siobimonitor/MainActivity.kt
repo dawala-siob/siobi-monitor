@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.CardDefaults
@@ -870,7 +871,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 liveExtras[server.id]?.let { live ->
-                    if (detailTab == 0 && live.historyCpu.size >= 2) {
+                    if (live.historyCpu.size >= 2) {
                         val sparkColor = MaterialTheme.colorScheme.primary
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("", style = MaterialTheme.typography.labelSmall,
@@ -1234,7 +1235,7 @@ class MainActivity : ComponentActivity() {
                                 "${Insights.formatGb(m.diskUsedKb)} / " +
                                     Insights.formatGb(m.diskTotalKb))
                             Spacer(Modifier.height(12.dp))
-                            MetricBar("Load average",
+                            MetricBar("Beban CPU",
                                 (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
                                 "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
                         }
@@ -1315,7 +1316,7 @@ class MainActivity : ComponentActivity() {
                                             }) { Text("Log") }
                                             TextButton(onClick = {
                                                 confirmRestart = name
-                                            }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF79009))) { Text("Restart") }
+                                            }) { Text("Restart") }
                                         }
                                     }
                                 }
@@ -1694,15 +1695,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingsScreen(onOpen: (SettingsPage) -> Unit) {
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1829,15 +1821,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun KeyScreen() {
         val scheme = MaterialTheme.colorScheme
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1949,15 +1932,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun UpdateScreen() {
         val scheme = MaterialTheme.colorScheme
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2022,15 +1996,6 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AboutScreen() {
         val scheme = MaterialTheme.colorScheme
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2155,15 +2120,6 @@ class MainActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<ServerConfig?>(null) }
 
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2387,15 +2343,6 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun RealtimeScreen() {
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2562,15 +2509,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2684,15 +2622,6 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { fetchChecks() }
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("https://") }
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2944,15 +2873,6 @@ class MainActivity : ComponentActivity() {
     private fun ReportScreen() {
         LaunchedEffect(Unit) { fetchReport(); fetchChecks(); fetchAuditAndDeadmen() }
         val scheme = MaterialTheme.colorScheme
-        Column {
-        TabRow(selectedTabIndex = detailTab) {
-            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
-                .forEachIndexed { i, label ->
-                    Tab(selected = detailTab == i,
-                        onClick = { detailTab = i },
-                        text = { Text(label) })
-                }
-        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2970,7 +2890,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (detailTab == 0) item {
+            item {
                 Card(
                     shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -3259,7 +3179,7 @@ class MainActivity : ComponentActivity() {
                                 ?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-') ==
                                 entry.id
                         }?.value)?.let { live ->
-                            if (detailTab == 0 && live.historyCpu.size >= 2) {
+                            if (live.historyCpu.size >= 2) {
                                 Spacer(Modifier.height(14.dp))
                                 Text("● CPU   ● RAM   (garis putus-putus 80/90%)",
                                     style = MaterialTheme.typography.labelMedium,
