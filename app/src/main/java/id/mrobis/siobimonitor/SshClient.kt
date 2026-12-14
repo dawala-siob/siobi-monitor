@@ -402,7 +402,7 @@ object SftpClient {
         try {
             val size = channel.stat(clean).size
             val skip = maxOf(0L, size - 8000)
-            val input = channel.get(clean, null, null,
+            val input: java.io.InputStream = channel.get(clean, null, null,
                 com.jcraft.jsch.ChannelSftp.RESUME, skip)
             try {
                 return input.readBytes().toString(Charsets.UTF_8)
