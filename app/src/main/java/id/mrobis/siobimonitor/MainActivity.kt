@@ -86,6 +86,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -1093,6 +1094,9 @@ class MainActivity : ComponentActivity() {
         var termConfirm by remember { mutableStateOf(false) }
         var termHistory by remember { mutableStateOf(listOf<String>()) }
         var termHistIdx by remember { mutableStateOf(-1) }
+        var termKeys by remember { mutableStateOf("") }
+        val termFocus = remember {
+            androidx.compose.ui.focus.FocusRequester() }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1516,7 +1520,40 @@ class MainActivity : ComponentActivity() {
                                         Text("Buka terminal SSH")
                                     }
                                 } else {
-                                    Surface(shape =
+                                    Box {
+                                    androidx.compose.foundation.text
+                                        .BasicTextField(termKeys,
+                                            { new ->
+                                                val old = termKeys
+                                                Thread {
+                                                    runCatching {
+                                                        when {
+                                                            new.length >
+                                                                old.length ->
+                                                                termShell
+                                                                    ?.send(
+                                                                        new.substring(
+                                                                            old.length))
+                                                            new.length <
+                                                                old.length ->
+                                                                termShell
+                                                                    ?.send(
+                                                                        "\u007F")
+                                                        }
+                                                    }
+                                                }.start()
+                                                termKeys = new
+                                            },
+                                            modifier = Modifier
+                                                .size(1.dp)
+                                                .focusRequester(termFocus),
+                                            textStyle = androidx.compose.ui
+                                                .text.TextStyle(
+                                                    color = Color
+                                                        .Transparent))
+                                    Surface(onClick = {
+                                        termFocus.requestFocus()
+                                    }, shape =
                                         RoundedCornerShape(12.dp),
                                         color = Color(0xFF101418),
                                         modifier = Modifier
@@ -1538,6 +1575,13 @@ class MainActivity : ComponentActivity() {
                                                         .foundation
                                                         .rememberScrollState()))
                                     }
+                                    }
+                                    Text("Ketuk terminal lalu ketik " +
+                                        "langsung. Enter menjalankan.",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant)
                                     Row(horizontalArrangement =
                                         Arrangement.spacedBy(6.dp),
                                         modifier = Modifier
@@ -1567,50 +1611,6 @@ class MainActivity : ComponentActivity() {
                                                 "terminal", "sesi ditutup",
                                                 true)
                                         }, label = { Text("Putuskan") })
-                                    }
-                                    Row(verticalAlignment =
-                                        Alignment.CenterVertically) {
-                                        OutlinedTextField(termInput,
-                                            { termInput = it },
-                                            placeholder = {
-                                                Text("Ketik perintah") },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .weight(1f))
-                                        Spacer(Modifier.width(8.dp))
-                                        Button(onClick = {
-                                            val cmd = termInput
-                                            if (cmd.isNotBlank()) {
-                                                termHistory =
-                                                    termHistory + cmd
-                                                termHistIdx = -1
-                                            }
-                                            termInput = ""
-                                            Thread {
-                                                runCatching {
-                                                    termShell?.send(
-                                                        cmd + "\n")
-                                                }
-                                            }.start()
-                                        }) { Text("Kirim") }
-                                    }
-                                    if (termHistory.isNotEmpty()) {
-                                        Row(horizontalArrangement =
-                                            Arrangement.spacedBy(6.dp),
-                                            modifier = Modifier
-                                                .horizontalScroll(
-                                                    androidx.compose
-                                                        .foundation
-                                                        .rememberScrollState())) {
-                                            termHistory.takeLast(8)
-                                                .reversed()
-                                                .forEach { cmd ->
-                                                    AssistChip(onClick = {
-                                                        termInput = cmd
-                                                    }, label = {
-                                                        Text(cmd) })
-                                                }
-                                        }
                                     }
                                 }
                                 }
