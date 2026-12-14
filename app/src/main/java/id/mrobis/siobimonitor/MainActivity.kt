@@ -376,7 +376,8 @@ class MainActivity : ComponentActivity() {
         val time = if (lastUpdatedMs > 0)
             SimpleDateFormat("HH:mm", Locale("id")).format(Date(lastUpdatedMs))
         else "data contoh"
-        return "$online dari ${servers.size} server online · $time"
+        return "$online dari ${servers.size} server online · $time" +
+            if (LiveState.connected) " · LIVE" else " · SSH"
     }
 
     // Kerangka: top app bar + navigation bar 3 tujuan + konten.
@@ -530,7 +531,7 @@ class MainActivity : ComponentActivity() {
                         NavigationBarItem(
                             selected = tab == Tab.REPORT,
                             onClick = { tab = Tab.REPORT },
-                            icon = { Icon(painterResource(R.drawable.ic_info), null) },
+                            icon = { Icon(painterResource(R.drawable.ic_chart), null) },
                             label = { Text("Laporan") }
                         )
                         NavigationBarItem(
@@ -602,7 +603,7 @@ class MainActivity : ComponentActivity() {
     private fun HomeScreen(onOpen: (String) -> Unit) {
         val online = servers.mapNotNull { results[it.id] }.filter { it.online }
         val avgScore = if (online.isEmpty()) 0
-            else online.map { it.healthScore }.average().roundToInt()
+            else online.map { it.healthScore }.average().toInt() // floor: 100 hanya bila semua sempurna
         val attention = servers.filter { s ->
             val m = results[s.id]
             m == null || !m.online || m.healthScore < 85
@@ -639,12 +640,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 item {
-                    Text("Semua server",
+                    Text(if (attention.isNotEmpty()) "Perlu perhatian"
+                        else "Skor terendah",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                 }
-                items(sortedServers(), key = { it.id }) { server ->
+                items((if (attention.isNotEmpty()) attention else sortedServers().take(3)),
+                    key = { it.id }) { server ->
                     ServerRow(server, results[server.id]) { onOpen(server.id) }
                 }
                 item {
@@ -817,23 +820,32 @@ class MainActivity : ComponentActivity() {
                     val staleSec = if (m != null && m.checkedAtMs > 0)
                         (System.currentTimeMillis() - m.checkedAtMs) / 1000
                     else 0
-                    Text(
-                        when {
-                            m == null -> server.role
-                            m.online -> "${server.role} · RAM ${m.ramUsedPct}% · " +
-                                "disk ${m.diskUsedPct}%" +
-                                if (staleSec > 90) " · ${staleSec}d lalu" else ""
-                            else -> m.error ?: "Offline"
-                        },
+                    Text(server.role,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (m != null && m.online) {
+                        val cpu = liveExtras[server.id]?.cpuPercent
+                        Text("CPU ${cpu?.roundToInt() ?: 0}% · " +
+                            "RAM ${m.ramUsedPct}% · Disk ${m.diskUsedPct}%",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1)
+                    } else if (m != null) {
+                        Text(m.error ?: "Offline",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
                 liveExtras[server.id]?.let { live ->
                     if (live.historyCpu.size >= 2) {
                         val sparkColor = MaterialTheme.colorScheme.primary
-                        Canvas(Modifier.size(width = 56.dp, height = 28.dp)) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("CPU", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Canvas(Modifier.size(width = 56.dp, height = 24.dp)) {
                             val values = live.historyCpu.takeLast(40)
                             val stepX = size.width / (values.size - 1)
                             var prev: Offset? = null
@@ -848,6 +860,7 @@ class MainActivity : ComponentActivity() {
                                 prev = point
                             }
                         }
+                        }
                         Spacer(Modifier.width(10.dp))
                     }
                 }
@@ -856,8 +869,19 @@ class MainActivity : ComponentActivity() {
                         Text(m.healthScore.toString(),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold, color = statusColor(m))
-                        Text(m.statusLabel, style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val stale = if (m.checkedAtMs > 0)
+                            (System.currentTimeMillis() - m.checkedAtMs) / 1000
+                        else 0
+                        Text(when {
+                                m.healthScore < 85 -> m.statusLabel
+                                stale > 90 -> "${stale}d lalu"
+                                LiveState.connected -> "LIVE"
+                                else -> "SSH"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (stale > 90)
+                                Color(0xFFE0A93E)
+                            else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.width(6.dp))
                 }
