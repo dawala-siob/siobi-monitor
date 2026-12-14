@@ -18,6 +18,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
@@ -982,12 +983,13 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun MetricBar(label: String, pct: Int, detail: String) {
+    private fun MetricBar(label: String, pct: Int, detail: String,
+        baseColor: Color? = null, maxPct: Int = -1) {
         val scheme = MaterialTheme.colorScheme
         val color = when {
             pct >= 90 -> scheme.error
             pct >= 75 -> Color(0xFFE0A93E)
-            else -> scheme.primary
+            else -> baseColor ?: scheme.primary
         }
         Column {
             Row(Modifier.fillMaxWidth()) {
@@ -997,14 +999,24 @@ class MainActivity : ComponentActivity() {
                     color = scheme.onSurfaceVariant)
             }
             Spacer(Modifier.height(5.dp))
-            LinearProgressIndicator(
-                progress = { pct.coerceIn(0, 100) / 100f },
-                modifier = Modifier.fillMaxWidth().height(8.dp)
-                    .clip(RoundedCornerShape(50)),
-                color = color,
-                trackColor = scheme.surfaceContainerHighest,
-                strokeCap = StrokeCap.Round
-            )
+            Box(Modifier.fillMaxWidth().height(8.dp)) {
+                LinearProgressIndicator(
+                    progress = { pct.coerceIn(0, 100) / 100f },
+                    modifier = Modifier.fillMaxSize()
+                        .clip(RoundedCornerShape(50)),
+                    color = color,
+                    trackColor = scheme.surfaceContainerHighest,
+                    strokeCap = StrokeCap.Round,
+                    drawStopIndicator = {}
+                )
+                if (maxPct in 0..100) {
+                    Box(Modifier.fillMaxWidth(maxPct / 100f).height(8.dp),
+                        contentAlignment = Alignment.CenterEnd) {
+                        Box(Modifier.width(2.dp).height(8.dp)
+                            .background(color.copy(alpha = 0.55f)))
+                    }
+                }
+            }
         }
     }
 
@@ -2392,6 +2404,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private var auditLines by mutableStateOf<List<String>>(emptyList())
+    private var showAllAudit by mutableStateOf(false)
+    private var reportFilter by mutableStateOf("Semua")
     private var deadmanLines by mutableStateOf<List<String>>(emptyList())
 
     private fun fetchAuditAndDeadmen() {
@@ -2407,7 +2421,7 @@ class MainActivity : ComponentActivity() {
                 val fmt = java.text.SimpleDateFormat(
                     "dd MMM HH:mm", java.util.Locale("id"))
                 val entries = get("/api/audit").getJSONArray("entries")
-                val audit = (0 until entries.length()).map { i ->
+                val rawAudit = (0 until entries.length()).map { i ->
                     val e = entries.getJSONObject(i)
                     val parts = mutableListOf(
                         fmt.format(java.util.Date(e.optLong("ts") * 1000)),
@@ -2415,11 +2429,32 @@ class MainActivity : ComponentActivity() {
                     if (e.optString("target").isNotBlank())
                         parts += e.optString("target")
                     if (e.optString("server").isNotBlank())
-                        parts += "di ${e.optString("server")}"
+                        parts += "di " + (servers.firstOrNull { srv -> srv.id == e.optString("server") || srv.name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-') == e.optString("server") }?.name ?: e.optString("server").replaceFirstChar { it.uppercase() })
                     if (e.optString("device").isNotBlank())
                         parts += "(${e.optString("device")})"
-                    parts.joinToString(" · ") +
-                        if (e.optBoolean("success")) " ✓" else " ✗"
+                    Triple(e.optLong("ts"), e.optString("action"),
+                        parts.joinToString(" · ") +
+                            if (e.optBoolean("success")) " ✓" else " ✗")
+                }
+                // Kelompokkan "kembali LIVE" serentak (restart backend)
+                val audit = mutableListOf<String>()
+                var i = 0
+                while (i < rawAudit.size) {
+                    val (ts, action, line) = rawAudit[i]
+                    if ("kembali LIVE" in action) {
+                        var j = i
+                        while (j < rawAudit.size &&
+                            "kembali LIVE" in rawAudit[j].second &&
+                            kotlin.math.abs(rawAudit[j].first - ts) <= 60) j++
+                        if (j - i >= 3) {
+                            audit += line.substringBefore(" · ") +
+                                " · ${j - i} server terhubung kembali ✓"
+                            i = j
+                            continue
+                        }
+                    }
+                    audit += line
+                    i++
                 }
                 val dead = get("/api/deadmen").getJSONArray("deadmen")
                 val now = System.currentTimeMillis() / 1000
@@ -2457,8 +2492,12 @@ class MainActivity : ComponentActivity() {
                     val r = arr.getJSONObject(i)
                     ReportEntry(
                         id = r.getString("id"),
-                        name = servers.firstOrNull { it.id == r.getString("id") }
-                            ?.name ?: r.getString("id"),
+                        name = servers.firstOrNull { srv ->
+                            srv.id == r.getString("id") || srv.name.lowercase()
+                                .replace(Regex("[^a-z0-9]+"), "-").trim('-') ==
+                                r.getString("id")
+                        }?.name ?: r.getString("id")
+                            .replaceFirstChar { it.uppercase() },
                         online = r.optBoolean("online"),
                         uptimePct = r.optDouble("uptimePct"),
                         daily = run {
@@ -2485,7 +2524,9 @@ class MainActivity : ComponentActivity() {
                     val jam = SimpleDateFormat("dd MMM HH:mm", Locale("id"))
                         .format(Date(backup.optLong("lastAt") * 1000))
                     "Backup backend terakhir $jam · " +
-                        "${backup.optInt("count")} arsip tersimpan"
+                        "${backup.optInt("count")} arsip · " +
+                        String.format(Locale.US, "%.1f MB",
+                            backup.optLong("bytes") / 1_000_000.0)
                 } else ""
                 mainHandler.post { reportData = entries; backupInfo = backupText }
             } catch (e: Exception) {
@@ -2503,6 +2544,18 @@ class MainActivity : ComponentActivity() {
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(
+                        androidx.compose.foundation.rememberScrollState())) {
+                    listOf("Semua", "Aktivitas", "Keamanan", "Website",
+                        "Server").forEach { f ->
+                        FilterChip(selected = reportFilter == f,
+                            onClick = { reportFilter = f },
+                            label = { Text(f) })
+                    }
+                }
+            }
             item {
                 Card(
                     shape = RoundedCornerShape(28.dp),
@@ -2563,22 +2616,34 @@ class MainActivity : ComponentActivity() {
                             else scheme.onSurface)
                 }
             }
-            if (auditLines.isNotEmpty()) {
+            if (auditLines.isNotEmpty() && reportFilter in listOf("Semua", "Aktivitas")) {
                 item {
                     Text("Catatan aktivitas",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
                 }
-                items(auditLines.take(20), key = { "au-" + it }) { line ->
+                items(auditLines.take(if (showAllAudit) 20 else 5),
+                    key = { "au-" + it }) { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant)
+                        color = if (line.endsWith("✗")) scheme.error
+                            else scheme.onSurfaceVariant,
+                        fontWeight = if (line.endsWith("✗"))
+                            FontWeight.Bold else FontWeight.Normal)
+                }
+                if (auditLines.size > 5) {
+                    item {
+                        TextButton(onClick = { showAllAudit = !showAllAudit }) {
+                            Text(if (showAllAudit) "Tampilkan lebih sedikit"
+                                else "Lihat semua (${auditLines.size})")
+                        }
+                    }
                 }
             }
             val secured = liveExtras.entries
                 .filter { it.value.security != null }
             val certWarnings = webChecks.filter {
                 it.certDays in 0..30 }
-            if (secured.isNotEmpty() || certWarnings.isNotEmpty()) {
+            if ((secured.isNotEmpty() || certWarnings.isNotEmpty()) && reportFilter in listOf("Semua", "Keamanan")) {
                 item {
                     Text("Keamanan",
                         style = MaterialTheme.typography.titleMedium,
@@ -2609,11 +2674,28 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(6.dp))
-                            Text(
-                                "Percobaan eksploitasi hari ini: " +
-                                    "${sec.exploitToday} · IP terblokir " +
-                                    "fail2ban: ${sec.bannedIps}",
-                                style = MaterialTheme.typography.bodyMedium)
+                            Row(Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(sec.exploitToday.toString(),
+                                        style = MaterialTheme.typography
+                                            .headlineSmall,
+                                        fontWeight = FontWeight.Bold)
+                                    Text("Percobaan eksploitasi hari ini",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = scheme.onSurfaceVariant)
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text(sec.bannedIps.toString(),
+                                        style = MaterialTheme.typography
+                                            .headlineSmall,
+                                        fontWeight = FontWeight.Bold)
+                                    Text("IP terblokir fail2ban",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = scheme.onSurfaceVariant)
+                                }
+                            }
                             if (sec.scannedAt > 0) {
                                 val ageH = (System.currentTimeMillis() / 1000 -
                                     sec.scannedAt) / 3600
@@ -2645,7 +2727,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (webChecks.isNotEmpty()) {
+            if (webChecks.isNotEmpty() && reportFilter in listOf("Semua", "Website")) {
                 item {
                     Text("Website",
                         style = MaterialTheme.typography.titleMedium,
@@ -2686,7 +2768,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(if (check.up) "${check.latencyMs} ms"
+                                Text(if (check.up)
+                                        "${check.status} · ${check.latencyMs} ms"
                                     else "DOWN",
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (check.up) scheme.primary
@@ -2695,9 +2778,12 @@ class MainActivity : ComponentActivity() {
                                     Text("TLS ${check.certDays} hari",
                                         style = MaterialTheme.typography
                                             .bodySmall,
-                                        color = if (check.certDays < 14)
-                                            scheme.error
-                                        else scheme.onSurfaceVariant)
+                                        color = when {
+                                            check.certDays < 7 -> scheme.error
+                                            check.certDays < 14 ->
+                                                Color(0xFFE0A93E)
+                                            else -> scheme.onSurfaceVariant
+                                        })
                                 }
                             }
                         }
@@ -2709,7 +2795,7 @@ class MainActivity : ComponentActivity() {
                         fontWeight = FontWeight.SemiBold)
                 }
             }
-            items(reportData, key = { it.id }) { entry ->
+            items(if (reportFilter in listOf("Semua", "Server")) reportData else emptyList(), key = { it.id }) { entry ->
                 Card(
                     shape = RoundedCornerShape(24.dp),
                     colors = CardDefaults.cardColors(
@@ -2729,19 +2815,22 @@ class MainActivity : ComponentActivity() {
                             }
                             ScoreRing(entry.uptimePct.roundToInt(), 64.dp,
                                 when {
-                                    entry.uptimePct >= 90 -> scheme.primary
-                                    entry.uptimePct >= 75 -> Color(0xFFE0A93E)
+                                    entry.uptimePct >= 99 -> scheme.primary
+                                    entry.uptimePct >= 95 -> Color(0xFFE0A93E)
                                     else -> scheme.error
                                 }, suffix = "%")
                         }
                         Spacer(Modifier.height(14.dp))
                         MetricBar("CPU rata-rata",
                             entry.avgCpu.roundToInt().coerceIn(0, 100),
-                            String.format(Locale.US, "maks %.0f%%", entry.maxCpu))
+                            String.format(Locale.US, "maks %.0f%%", entry.maxCpu),
+                            maxPct = entry.maxCpu.roundToInt())
                         Spacer(Modifier.height(12.dp))
                         MetricBar("RAM rata-rata",
                             entry.avgRam.roundToInt().coerceIn(0, 100),
-                            String.format(Locale.US, "maks %.0f%%", entry.maxRam))
+                            String.format(Locale.US, "maks %.0f%%", entry.maxRam),
+                            baseColor = scheme.tertiary,
+                            maxPct = entry.maxRam.roundToInt())
                         if (entry.daily.size >= 2) {
                             Spacer(Modifier.height(12.dp))
                             val avg30 = entry.daily.map { it.second }.average()
@@ -2751,10 +2840,14 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = scheme.onSurfaceVariant)
                         }
-                        liveExtras[entry.id]?.let { live ->
+                        (liveExtras[entry.id] ?: liveExtras.entries.firstOrNull { (k, _) ->
+                            servers.firstOrNull { it.id == k }?.name?.lowercase()
+                                ?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-') ==
+                                entry.id
+                        }?.value)?.let { live ->
                             if (live.historyCpu.size >= 2) {
                                 Spacer(Modifier.height(14.dp))
-                                Text("CPU (hijau) · RAM (ungu)",
+                                Text("● CPU   ● RAM   (garis putus-putus 80/90%)",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = scheme.onSurfaceVariant)
                                 Spacer(Modifier.height(6.dp))
@@ -2817,6 +2910,21 @@ class MainActivity : ComponentActivity() {
                                     }
                                     line(live.historyRam, ramColor)
                                     line(live.historyCpu, cpuColor)
+                                }
+                                Row(Modifier.fillMaxWidth()) {
+                                    Text("24j lalu",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f))
+                                    Text("12j",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant)
+                                    Text("Sekarang",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = androidx.compose.ui.text
+                                            .style.TextAlign.End)
                                 }
                             }
                         }
