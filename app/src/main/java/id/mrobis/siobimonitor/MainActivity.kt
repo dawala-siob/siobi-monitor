@@ -1095,6 +1095,12 @@ class MainActivity : ComponentActivity() {
         var termHistory by remember { mutableStateOf(listOf<String>()) }
         var termHistIdx by remember { mutableStateOf(-1) }
         var termKeys by remember { mutableStateOf("") }
+        var termSearch by remember { mutableStateOf("") }
+        var savedCmds by remember {
+            mutableStateOf(
+                getSharedPreferences("terminal", MODE_PRIVATE)
+                    .getString("saved", "")!!.split("\n")
+                    .filter { it.isNotBlank() }) }
         val termFocus = remember {
             androidx.compose.ui.focus.FocusRequester() }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -1485,7 +1491,7 @@ class MainActivity : ComponentActivity() {
                                                                 Charsets.UTF_8)
                                                                 .replace(
                                                                     Regex(
-                                                                        "\u001B\\[[0-9;?]*[A-Za-z]"),
+                                                                        "\u001B\\[[0-9;?]*[A-Za-km-z]"),
                                                                     "")
                                                                 .replace(
                                                                     "\r", "")
@@ -1584,7 +1590,28 @@ class MainActivity : ComponentActivity() {
                                         color = Color(0xFF101418),
                                         modifier = Modifier
                                             .fillMaxSize()) {
-                                        Text(termOut.ifEmpty { "…" },
+                                        Text(androidx.compose.ui.text
+                                            .buildAnnotatedString {
+                                                val shown = if (
+                                                    termSearch.isBlank())
+                                                    termOut else termOut
+                                                    .lines().filter {
+                                                        it.contains(
+                                                            termSearch,
+                                                            true) }
+                                                    .joinToString("\n")
+                                                ansiSpans(shown.ifEmpty {
+                                                    "…" }).forEach {
+                                                        (chunk, col) ->
+                                                    pushStyle(
+                                                        androidx.compose.ui
+                                                            .text.SpanStyle(
+                                                                color = Color(
+                                                                    col)))
+                                                    append(chunk)
+                                                    pop()
+                                                }
+                                            },
                                             style = MaterialTheme
                                                 .typography.bodySmall
                                                 .copy(fontFamily =
@@ -1600,6 +1627,50 @@ class MainActivity : ComponentActivity() {
                                                         .foundation
                                                         .rememberScrollState()))
                                     }
+                                    }
+                                    Row(verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                        OutlinedTextField(termSearch,
+                                            { termSearch = it },
+                                            placeholder = {
+                                                Text("Cari di terminal") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f))
+                                    }
+                                    Row(horizontalArrangement =
+                                        Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .horizontalScroll(
+                                                androidx.compose.foundation
+                                                    .rememberScrollState())) {
+                                        savedCmds.forEach { cmd ->
+                                            AssistChip(onClick = {
+                                                Thread {
+                                                    runCatching {
+                                                        termShell?.send(
+                                                            cmd + "\n")
+                                                    }
+                                                }.start()
+                                            }, label = { Text(cmd) })
+                                        }
+                                        AssistChip(onClick = {
+                                            val last = termHistory
+                                                .lastOrNull()
+                                            if (last != null &&
+                                                last !in savedCmds) {
+                                                savedCmds = savedCmds + last
+                                                getSharedPreferences(
+                                                    "terminal", MODE_PRIVATE)
+                                                    .edit().putString(
+                                                        "saved",
+                                                        savedCmds
+                                                            .joinToString(
+                                                                "\n"))
+                                                    .apply()
+                                            }
+                                        }, label = {
+                                            Text("+ Simpan perintah") })
                                     }
                                     Text("Ketuk terminal lalu ketik " +
                                         "langsung. Enter menjalankan.",

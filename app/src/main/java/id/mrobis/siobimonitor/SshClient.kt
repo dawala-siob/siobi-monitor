@@ -554,3 +554,59 @@ class SshShell(
         runCatching { channel.disconnect() }
     }
 }
+
+/** Warna ANSI dasar untuk terminal: kode SGR -> rentang berwarna. */
+fun ansiSpans(text: String): List<Pair<String, Int>> {
+    val out = mutableListOf<Pair<String, Int>>()
+    var color = 0xFFE6EDF3.toInt()
+    var i = 0
+    val buf = StringBuilder()
+    fun flush() {
+        if (buf.isNotEmpty()) {
+            out.add(buf.toString() to color)
+            buf.clear()
+        }
+    }
+    while (i < text.length) {
+        if (text[i] == '\u001B' && i + 1 < text.length &&
+            text[i + 1] == '[') {
+            val end = text.indexOfAny(charArrayOf('m', 'K', 'H', 'J'),
+                i)
+            if (end > i) {
+                flush()
+                if (text[end] == 'm') {
+                    val codes = text.substring(i + 2, end)
+                        .split(';').mapNotNull { it.toIntOrNull() }
+                    for (c in codes.ifEmpty { listOf(0) }) {
+                        color = when (c) {
+                            0 -> 0xFFE6EDF3.toInt()
+                            30 -> 0xFF6E7681.toInt()
+                            31 -> 0xFFF85149.toInt()
+                            32 -> 0xFF3FB950.toInt()
+                            33 -> 0xFFD29922.toInt()
+                            34 -> 0xFF58A6FF.toInt()
+                            35 -> 0xFFBC8CFF.toInt()
+                            36 -> 0xFF39C5CF.toInt()
+                            37 -> 0xFFE6EDF3.toInt()
+                            90 -> 0xFF8B949E.toInt()
+                            91 -> 0xFFFF7B72.toInt()
+                            92 -> 0xFF56D364.toInt()
+                            93 -> 0xFFE3B341.toInt()
+                            94 -> 0xFF79C0FF.toInt()
+                            95 -> 0xFFD2A8FF.toInt()
+                            96 -> 0xFF56D4DD.toInt()
+                            97 -> 0xFFFFFFFF.toInt()
+                            else -> color
+                        }
+                    }
+                }
+                i = end + 1
+                continue
+            }
+        }
+        if (text[i] != '\u001B') buf.append(text[i])
+        i++
+    }
+    flush()
+    return out
+}
