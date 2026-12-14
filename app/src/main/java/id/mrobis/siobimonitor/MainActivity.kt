@@ -780,7 +780,12 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    val osIcon = when (liveExtras[server.id]?.os?.lowercase()) {
+                    val osName = (liveExtras[server.id] ?: liveExtras.entries
+                        .firstOrNull { (k, _) ->
+                            k == server.name.lowercase()
+                                .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                        }?.value)?.os?.lowercase()
+                    val osIcon = when (osName) {
                         "ubuntu" -> R.drawable.ic_os_ubuntu
                         "debian" -> R.drawable.ic_os_debian
                         "openwrt" -> R.drawable.ic_os_openwrt
