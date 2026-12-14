@@ -26,7 +26,8 @@ data class LiveExtra(
 
 data class SecurityInfo(
     val bannedIps: Int, val exploitToday: Int, val judolHits: Int,
-    val integrityOk: Boolean, val changedFiles: Int
+    val integrityOk: Boolean, val changedFiles: Int,
+    val scannedAt: Long = 0
 )
 
 object RealtimeParser {
@@ -109,7 +110,8 @@ object RealtimeParser {
                     exploitToday = sec.optInt("exploitToday"),
                     judolHits = sec.optInt("judolHits"),
                     integrityOk = sec.optBoolean("integrityOk", true),
-                    changedFiles = sec.optInt("changedFiles")
+                    changedFiles = sec.optInt("changedFiles"),
+                    scannedAt = sec.optLong("scannedAt")
                 )
             },
             disks = disks,

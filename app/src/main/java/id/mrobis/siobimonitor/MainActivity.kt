@@ -2384,9 +2384,16 @@ class MainActivity : ComponentActivity() {
                 val entries = get("/api/audit").getJSONArray("entries")
                 val audit = (0 until entries.length()).map { i ->
                     val e = entries.getJSONObject(i)
-                    fmt.format(java.util.Date(e.optLong("ts") * 1000)) +
-                        " · ${e.optString("action")} ${e.optString("target")}" +
-                        " di ${e.optString("server")}" +
+                    val parts = mutableListOf(
+                        fmt.format(java.util.Date(e.optLong("ts") * 1000)),
+                        e.optString("action"))
+                    if (e.optString("target").isNotBlank())
+                        parts += e.optString("target")
+                    if (e.optString("server").isNotBlank())
+                        parts += "di ${e.optString("server")}"
+                    if (e.optString("device").isNotBlank())
+                        parts += "(${e.optString("device")})"
+                    parts.joinToString(" · ") +
                         if (e.optBoolean("success")) " ✓" else " ✗"
                 }
                 val dead = get("/api/deadmen").getJSONArray("deadmen")
@@ -2519,22 +2526,32 @@ class MainActivity : ComponentActivity() {
             }
             if (auditLines.isNotEmpty()) {
                 item {
-                    Text("Riwayat aksi",
+                    Text("Catatan aktivitas",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
                 }
-                items(auditLines.take(10), key = { "au-" + it }) { line ->
+                items(auditLines.take(20), key = { "au-" + it }) { line ->
                     Text(line, style = MaterialTheme.typography.bodySmall,
                         color = scheme.onSurfaceVariant)
                 }
             }
             val secured = liveExtras.entries
                 .filter { it.value.security != null }
-            if (secured.isNotEmpty()) {
+            val certWarnings = webChecks.filter {
+                it.certDays in 0..30 }
+            if (secured.isNotEmpty() || certWarnings.isNotEmpty()) {
                 item {
                     Text("Keamanan",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
+                }
+                items(certWarnings, key = { "cert-" + it.id }) { check ->
+                    Text(
+                        "Sertifikat ${check.name.ifBlank { check.url }} " +
+                            "tinggal ${check.certDays} hari lagi",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.error)
                 }
                 items(secured, key = { "sec-" + it.key }) { (id, live) ->
                     val sec = live.security!!
@@ -2555,9 +2572,20 @@ class MainActivity : ComponentActivity() {
                             Spacer(Modifier.height(6.dp))
                             Text(
                                 "Percobaan eksploitasi hari ini: " +
-                                    "${sec.exploitToday} · IP terblokir: " +
-                                    "${sec.bannedIps}",
+                                    "${sec.exploitToday} · IP terblokir " +
+                                    "fail2ban: ${sec.bannedIps}",
                                 style = MaterialTheme.typography.bodyMedium)
+                            if (sec.scannedAt > 0) {
+                                val ageH = (System.currentTimeMillis() / 1000 -
+                                    sec.scannedAt) / 3600
+                                Text(
+                                    "Pindaian keamanan terakhir: " +
+                                        if (ageH < 1) "baru saja"
+                                        else "$ageH jam lalu",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = if (ageH > 25) scheme.error
+                                        else scheme.onSurfaceVariant)
+                            }
                             Text(
                                 when {
                                     sec.judolHits > 0 ->

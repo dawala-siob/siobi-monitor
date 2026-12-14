@@ -19,9 +19,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"sort"
-	"regexp"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -60,11 +60,11 @@ type hub struct {
 }
 
 var (
-	h          = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]*sync.Mutex{},
+	h = &hub{servers: map[string]*ServerState{}, clients: map[net.Conn]*sync.Mutex{},
 		pairs: map[string]*pairRequest{}, tokens: map[string]string{}}
-	agentToken string
+	agentToken  string
 	agentTokens = map[string]string{}
-	dataDir    string
+	dataDir     string
 )
 
 func main() {
@@ -148,6 +148,7 @@ func handlePush(w http.ResponseWriter, r *http.Request) {
 	}
 	json.Unmarshal(body, &probe)
 	if !agentAuthorizedFor(r, probe.ID) {
+		logAuthFail(r, "push agent "+probe.ID)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -192,6 +193,8 @@ func handlePush(w http.ResponseWriter, r *http.Request) {
 	h.broadcast(map[string]any{"type": "metrics", "server": snapshot})
 	if !wasOnline {
 		log.Printf("server %s ONLINE", probe.ID)
+		appendAudit(auditEntry{Kind: "server", Server: probe.ID,
+			Action: "Server kembali LIVE", Success: true})
 	}
 	w.Write([]byte(`{"ok":true}`))
 }
@@ -211,6 +214,8 @@ func heartbeatLoop() {
 		h.mu.Unlock()
 		for _, id := range wentOffline {
 			log.Printf("server %s OFFLINE (heartbeat terlewat)", id)
+			appendAudit(auditEntry{Kind: "server", Server: id,
+				Action: "Server OFFLINE (heartbeat terlewat)", Success: false})
 			h.broadcast(map[string]any{"type": "status", "id": id, "online": false})
 		}
 	}
@@ -242,12 +247,17 @@ func handlePair(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(h.pairs) >= 5 {
 		h.mu.Unlock()
+		appendAudit(auditEntry{Kind: "pairing", Device: req.Device,
+			Action:  "Pairing ditolak (terlalu banyak permintaan)",
+			Success: false})
 		http.Error(w, "terlalu banyak pairing", http.StatusTooManyRequests)
 		return
 	}
 	h.pairs[p.ID] = p
 	h.mu.Unlock()
-	log.Printf("pairing diminta device=%q kode=%s", req.Device, code)
+	log.Printf("pairing diminta device=%q", req.Device)
+	appendAudit(auditEntry{Kind: "pairing", Device: req.Device,
+		Action: "Pairing diminta", Success: true})
 	json.NewEncoder(w).Encode(map[string]any{"pairId": p.ID, "code": code})
 }
 
@@ -257,6 +267,13 @@ func handlePairStatus(w http.ResponseWriter, r *http.Request) {
 	p, ok := h.pairs[id]
 	h.mu.Unlock()
 	if !ok || time.Now().Unix()-p.Created > 600 {
+		if ok {
+			appendAudit(auditEntry{Kind: "pairing", Device: p.Device,
+				Action: "Pairing kedaluwarsa", Success: false})
+			h.mu.Lock()
+			delete(h.pairs, id)
+			h.mu.Unlock()
+		}
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
@@ -272,6 +289,8 @@ func handlePairStatus(w http.ResponseWriter, r *http.Request) {
 			h.saveTokens()
 			os.Remove(approveFile)
 			log.Printf("pairing disetujui device=%q", p.Device)
+			appendAudit(auditEntry{Kind: "pairing", Device: p.Device,
+				Action: "Pairing disetujui", Success: true})
 		}
 	}
 	resp := map[string]any{"approved": p.Approved}
@@ -306,6 +325,7 @@ func (h *hub) validClient(r *http.Request) bool {
 
 func handleState(w http.ResponseWriter, r *http.Request) {
 	if !h.validClient(r) {
+		logAuthFail(r, "data server")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -362,6 +382,7 @@ func (h *hub) broadcast(v any) {
 
 func handleWS(w http.ResponseWriter, r *http.Request) {
 	if !h.validClient(r) {
+		logAuthFail(r, "realtime")
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -627,15 +648,15 @@ func handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().Unix()
 	type report struct {
-		ID          string  `json:"id"`
-		Online      bool    `json:"online"`
-		UptimePct   float64      `json:"uptimePct"`
-	Daily       []daySummary `json:"daily"`
-		AvgCpu      float64 `json:"avgCpu"`
-		MaxCpu      float64 `json:"maxCpu"`
-		AvgRam      float64 `json:"avgRam"`
-		MaxRam      float64 `json:"maxRam"`
-		Points      int     `json:"points"`
+		ID        string       `json:"id"`
+		Online    bool         `json:"online"`
+		UptimePct float64      `json:"uptimePct"`
+		Daily     []daySummary `json:"daily"`
+		AvgCpu    float64      `json:"avgCpu"`
+		MaxCpu    float64      `json:"maxCpu"`
+		AvgRam    float64      `json:"avgRam"`
+		MaxRam    float64      `json:"maxRam"`
+		Points    int          `json:"points"`
 	}
 	h.mu.Lock()
 	reports := []report{}
@@ -748,6 +769,8 @@ func handleChecks(w http.ResponseWriter, r *http.Request) {
 		saveChecksLocked()
 		checksMu.Unlock()
 		go runCheck(c)
+		appendAudit(auditEntry{Kind: "konfigurasi",
+			Action: "Cek website ditambah", Target: req.URL, Success: true})
 		json.NewEncoder(w).Encode(c)
 	case http.MethodDelete:
 		id := r.URL.Query().Get("id")
@@ -761,6 +784,8 @@ func handleChecks(w http.ResponseWriter, r *http.Request) {
 		checks = kept
 		saveChecksLocked()
 		checksMu.Unlock()
+		appendAudit(auditEntry{Kind: "konfigurasi",
+			Action: "Cek website dihapus", Target: id, Success: true})
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		http.Error(w, "method", http.StatusMethodNotAllowed)
@@ -806,7 +831,7 @@ func runCheck(c *webCheck) {
 	saveChecksLocked()
 	checksMu.Unlock()
 	if hadChecked && (wasUp != up || wasCloaked != cloaked) {
-	h.broadcast(map[string]interface{}{"type": "check", "check": c})
+		h.broadcast(map[string]interface{}{"type": "check", "check": c})
 	}
 }
 
@@ -897,11 +922,63 @@ func checkCloaking(url string) (bool, string) {
 
 type auditEntry struct {
 	Ts      int64  `json:"ts"`
+	Kind    string `json:"kind,omitempty"` // pairing|auth|aksi|konfigurasi|server
 	Device  string `json:"device"`
 	Server  string `json:"server"`
 	Action  string `json:"action"`
 	Target  string `json:"target"`
+	Detail  string `json:"detail,omitempty"`
 	Success bool   `json:"success"`
+}
+
+// appendAudit mencatat satu kejadian ke catatan aktivitas (audit.jsonl).
+// Jangan pernah memasukkan kode pairing/token/kata sandi ke sini.
+func appendAudit(e auditEntry) {
+	e.Ts = time.Now().Unix()
+	raw, _ := json.Marshal(e)
+	auditMu.Lock()
+	defer auditMu.Unlock()
+	path := filepath.Join(dataDir, "audit.jsonl")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err == nil {
+		f.Write(append(raw, '\n'))
+		f.Close()
+	}
+	// Pangkas berkala agar tidak tumbuh tanpa batas: simpan 2000 baris terakhir.
+	if st, err := os.Stat(path); err == nil && st.Size() > 1<<20 {
+		if data, err := os.ReadFile(path); err == nil {
+			lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if len(lines) > 2000 {
+				lines = lines[len(lines)-2000:]
+				os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+			}
+		}
+	}
+}
+
+var authFailMu sync.Mutex
+var authFailLast = map[string]int64{}
+
+// logAuthFail mencatat percobaan akses ditolak, maksimal 1x/menit per IP+jalur.
+func logAuthFail(r *http.Request, what string) {
+	ip := r.Header.Get("X-Forwarded-For")
+	if ip == "" {
+		ip = r.RemoteAddr
+	}
+	if i := strings.LastIndex(ip, ":"); i > 0 {
+		ip = ip[:i]
+	}
+	key := ip + " " + what
+	now := time.Now().Unix()
+	authFailMu.Lock()
+	if now-authFailLast[key] < 60 {
+		authFailMu.Unlock()
+		return
+	}
+	authFailLast[key] = now
+	authFailMu.Unlock()
+	appendAudit(auditEntry{Kind: "auth", Device: ip, Action: "Akses ditolak",
+		Target: what, Success: false})
 }
 
 var auditMu sync.Mutex
@@ -920,22 +997,16 @@ func handleAudit(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
-		e.Ts = time.Now().Unix()
-		raw, _ := json.Marshal(e)
-		auditMu.Lock()
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY,
-			0o600)
-		if err == nil {
-			f.Write(append(raw, '\n'))
-			f.Close()
+		if e.Kind == "" {
+			e.Kind = "aksi"
 		}
-		auditMu.Unlock()
+		appendAudit(e)
 		w.WriteHeader(http.StatusNoContent)
 	case http.MethodGet:
 		raw, _ := os.ReadFile(path)
 		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
 		entries := []auditEntry{}
-		for i := len(lines) - 1; i >= 0 && len(entries) < 50; i-- {
+		for i := len(lines) - 1; i >= 0 && len(entries) < 100; i-- {
 			var e auditEntry
 			if json.Unmarshal([]byte(lines[i]), &e) == nil {
 				entries = append(entries, e)
@@ -1004,6 +1075,8 @@ func handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if wasAlerted {
 		h.broadcast(map[string]interface{}{"type": "deadman",
 			"name": name, "ok": true})
+		appendAudit(auditEntry{Kind: "server", Action: "Tugas berkala melapor lagi",
+			Target: name, Success: true})
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -1105,6 +1178,12 @@ func handleActionCreate(w http.ResponseWriter, r *http.Request) {
 	relayQueue[req.Server] = append(relayQueue[req.Server], a)
 	relayByID[a.ID] = a
 	relayMu.Unlock()
+	label := "Lihat log"
+	if req.Kind == "restart" {
+		label = "Restart layanan"
+	}
+	appendAudit(auditEntry{Kind: "aksi", Server: req.Server,
+		Action: label, Target: req.Service, Success: true})
 	json.NewEncoder(w).Encode(a)
 }
 
@@ -1136,11 +1215,24 @@ func handleActionResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	relayMu.Lock()
-	if a := relayByID[req.ID]; a != nil {
+	var done *relayAction
+	if a := relayByID[req.ID]; a != nil && !a.Done {
 		a.Result = req.Result
 		a.Done = true
+		cp := *a
+		done = &cp
 	}
 	relayMu.Unlock()
+	if done != nil {
+		label := "Log selesai"
+		if done.Kind == "restart" {
+			label = "Restart selesai"
+		}
+		ok := !strings.Contains(strings.ToLower(req.Result), "gagal") &&
+			!strings.Contains(strings.ToLower(req.Result), "error")
+		appendAudit(auditEntry{Kind: "aksi", Server: done.Server,
+			Action: label, Target: done.Service, Success: ok})
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

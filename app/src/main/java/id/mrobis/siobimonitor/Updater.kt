@@ -59,6 +59,11 @@ object Updater {
                         }
                     }
                 }
+                if (info.sha256 != null && sha256Of(target) != info.sha256) {
+                    target.delete()
+                    onDone(null, "Checksum APK pembaruan tidak cocok; dibatalkan.")
+                    return@Thread
+                }
                 if (!verifySignature(context, target)) {
                     target.delete()
                     onDone(null, "Tanda tangan APK pembaruan tidak cocok; dibatalkan.")
@@ -119,6 +124,20 @@ object Updater {
 
     private fun httpGetText(url: String): String =
         openConnection(url).inputStream.bufferedReader().use { it.readText() }
+
+    /** SHA-256 berkas, untuk dicocokkan dengan SHA256SUMS rilis. */
+    private fun sha256Of(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
 
     /** Pastikan sertifikat penandatangan APK baru sama dengan yang terpasang. */
     private fun verifySignature(context: Context, apk: File): Boolean {

@@ -4,7 +4,8 @@ package id.mrobis.siobimonitor
 data class UpdateInfo(
     val versionCode: Int,
     val versionName: String,
-    val apkUrl: String
+    val apkUrl: String,
+    val sha256: String? = null
 ) {
     fun isNewerThan(currentVersionCode: Int): Boolean = versionCode > currentVersionCode
 
@@ -24,7 +25,9 @@ data class UpdateInfo(
                 .find(json)?.groupValues?.get(1) ?: return null
             val url = Regex(""""apkUrl"\s*:\s*"([^"]+)"""")
                 .find(json)?.groupValues?.get(1) ?: return null
-            return UpdateInfo(code, name, url)
+            val sha = Regex(""""sha256"\s*:\s*"([0-9a-fA-F]{64})"""")
+                .find(json)?.groupValues?.get(1)?.lowercase()
+            return UpdateInfo(code, name, url, sha)
         }
     }
 }

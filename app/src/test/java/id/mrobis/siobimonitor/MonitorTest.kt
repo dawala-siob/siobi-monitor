@@ -97,5 +97,18 @@ class MonitorTest {
         )
         assertNotNull(info)
         assertTrue(info!!.isNewerThan(1))
+        assertNull(info.sha256)
+    }
+
+    @Test
+    fun updateInfoParsesSha256() {
+        val sha = "a".repeat(64)
+        val info = UpdateInfo.parse(
+            "{\"versionCode\": 30, \"versionName\": \"2.15.0\", " +
+                "\"apkUrl\": \"https://example.com/SiobiMonitor.apk\", " +
+                "\"sha256\": \"$sha\"}"
+        )
+        assertNotNull(info)
+        assertTrue(info!!.sha256 == sha)
     }
 }
