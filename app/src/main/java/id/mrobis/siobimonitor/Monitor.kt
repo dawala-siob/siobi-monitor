@@ -183,9 +183,9 @@ object Insights {
         val worst = entries.minByOrNull { it.second.healthScore }!!
         val avg = entries.map { it.second.healthScore }.average().toInt()
         return if (worst.second.healthScore >= 85) {
-            "Semua ${entries.size} server sehat. Skor rata-rata $avg, terendah ${worst.first.name} (${worst.second.healthScore})."
+            "Semua ${entries.size} server sehat dan terpantau LIVE."
         } else {
-            "Skor rata-rata $avg. Yang paling perlu perhatian: " +
+            "Yang paling perlu perhatian: " +
                 forServer(worst.first, worst.second)
         }
     }

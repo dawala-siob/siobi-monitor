@@ -685,10 +685,8 @@ class MainActivity : ComponentActivity() {
                     .padding(20.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    ScoreRing(avgScore, 92.dp, scheme.onPrimaryContainer)
-                    Spacer(Modifier.width(18.dp))
                     Column(Modifier.weight(1f)) {
-                        Text("Kesehatan rata-rata",
+                        Text("Kondisi server",
                             style = MaterialTheme.typography.labelLarge,
                             color = scheme.onPrimaryContainer.copy(alpha = 0.8f))
                         Text(
@@ -891,8 +889,10 @@ class MainActivity : ComponentActivity() {
                 }
                 if (m != null && m.online) {
                     Column(horizontalAlignment = Alignment.End) {
-                        Text(m.healthScore.toString(),
-                            style = MaterialTheme.typography.titleLarge,
+                        Text(if (m.healthScore >= 85) "Sehat"
+                            else if (m.healthScore >= 65) "Peringatan"
+                            else "Kritis",
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold, color = statusColor(m))
                         val stale = if (m.checkedAtMs > 0)
                             (System.currentTimeMillis() - m.checkedAtMs) / 1000
