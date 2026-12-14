@@ -1085,6 +1085,7 @@ class MainActivity : ComponentActivity() {
         var newFileName by remember { mutableStateOf("") }
         var propsFor by remember { mutableStateOf<List<String>?>(null) }
         var gridMode by remember { mutableStateOf(false) }
+        var deleteConfirmName by remember { mutableStateOf("") }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1447,6 +1448,7 @@ class MainActivity : ComponentActivity() {
                                     val uri = pendingUpload
                                     if (uri != null) {
                                         pendingUpload = null
+                                        transferring = true
                                             Thread {
                                                 try {
                                                     var name = "berkas"
@@ -1482,9 +1484,14 @@ class MainActivity : ComponentActivity() {
                                                             server, filePath)
                                                     mainHandler.post {
                                                         fileList = lines
+                                                        transferring = false
+                                                        actionOutput =
+                                                            "Terunggah: " +
+                                                                name
                                                     }
                                                 } catch (e: Exception) {
                                                     mainHandler.post {
+                                                        transferring = false
                                                         actionOutput =
                                                             "Unggah gagal: " +
                                                                 e.message
@@ -2132,10 +2139,36 @@ class MainActivity : ComponentActivity() {
                                         title = {
                                             Text("Hapus ${parts[1]}?") },
                                         text = {
-                                            Text("Tindakan ini tidak " +
-                                                "bisa dibatalkan.") },
+                                            Column {
+                                                Text("Tindakan ini tidak " +
+                                                    "bisa dibatalkan.")
+                                                if (filePath.startsWith(
+                                                        "/etc")) {
+                                                    Spacer(Modifier
+                                                        .height(8.dp))
+                                                    Text("Area konfigurasi: " +
+                                                        "ketik nama berkas " +
+                                                        "untuk konfirmasi.",
+                                                        color = Color(
+                                                            0xFFF79009))
+                                                    OutlinedTextField(
+                                                        deleteConfirmName,
+                                                        {
+                                                            deleteConfirmName =
+                                                                it },
+                                                        label = {
+                                                            Text(parts[1]) },
+                                                        singleLine = true)
+                                                }
+                                            }
+                                        },
                                         confirmButton = {
-                                            Button(onClick = {
+                                            Button(enabled =
+                                                !filePath.startsWith("/etc") ||
+                                                    deleteConfirmName ==
+                                                        parts[1],
+                                                onClick = {
+                                                deleteConfirmName = ""
                                                 val target = filePath
                                                     .trimEnd('/') + "/" +
                                                     parts[1]
