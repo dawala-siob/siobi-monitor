@@ -349,7 +349,7 @@ object SftpClient {
                 it.filename != "." && it.filename != ".."
             }.map { e ->
                 val kind = if (e.attrs.isDir) "d" else "f"
-                "$kind\t${e.filename}\t${e.attrs.size}\t${e.attrs.mTime}"
+                "$kind\t${e.filename}\t${e.attrs.size}\t${e.attrs.mTime}\t${e.attrs.permissions}"
             }
         } finally {
             channel.disconnect()
@@ -423,6 +423,19 @@ object SftpClient {
         try {
             if (isDir) ch.rmdir(clean) else ch.rm(clean)
         } finally { ch.disconnect() }
+    }
+
+    fun chmod(context: Context, server: ServerConfig,
+        path: String, mode: Int) {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val ch = channel(context, server)
+        try { ch.chmod(mode, clean) } finally { ch.disconnect() }
+    }
+
+    fun backup(context: Context, server: ServerConfig, path: String) {
+        val bytes = readFull(context, server, path)
+        write(context, server, "$path.bak", bytes)
     }
 
     fun readTail(context: Context, server: ServerConfig,

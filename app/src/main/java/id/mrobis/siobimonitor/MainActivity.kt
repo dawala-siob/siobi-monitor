@@ -48,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1197,7 +1198,8 @@ class MainActivity : ComponentActivity() {
                                             .putLong(server.id, until)
                                             .apply()
                                         mutedUntil = until
-                                    }) { Text("🔕 $label") }
+                                    }.let { if (sortAsc) it
+                                        else it.reversed() }) { Text("🔕 $label") }
                                 }
                             }
                             Text("Maintenance: bisu alert server ini",
@@ -1411,6 +1413,23 @@ class MainActivity : ComponentActivity() {
                                     mutableStateOf("") }
                                 var deleteFor by remember {
                                     mutableStateOf<List<String>?>(null) }
+                                var showHidden by remember {
+                                    mutableStateOf(false) }
+                                var sortAsc by remember {
+                                    mutableStateOf(true) }
+                                var fabMenu by remember {
+                                    mutableStateOf(false) }
+                                var chmodFor by remember {
+                                    mutableStateOf<List<String>?>(null) }
+                                var chmodText by remember {
+                                    mutableStateOf("0644") }
+                                var editMode by remember {
+                                    mutableStateOf(false) }
+                                BackHandler(enabled = detailTab == 2 &&
+                                    filePath.count { it == '/' } > 1) {
+                                    openDir(filePath
+                                        .substringBeforeLast('/'))
+                                }
                                 fun openDir(path: String) {
                                     filePath = path
                                     actionOutput = "Memuat…"
@@ -1447,11 +1466,25 @@ class MainActivity : ComponentActivity() {
                                     actionOutput = "Memuat…"
                                     Thread {
                                         try {
-                                            val bytes = SftpClient
-                                                .readFull(this@MainActivity,
+                                            val bytes = if (
+                                                path.endsWith(".log")) {
+                                                SftpClient.readTail(
+                                                    this@MainActivity,
                                                     server, path)
+                                                    .toByteArray()
+                                            } else {
+                                                SftpClient.readFull(
+                                                    this@MainActivity,
+                                                    server, path)
+                                            }
                                             mainHandler.post {
                                                 editPath = path
+                                                editMode = !(path
+                                                    .endsWith(".conf") ||
+                                                    path.endsWith(".yml") ||
+                                                    path.endsWith(".yaml") ||
+                                                    path.endsWith(".json") ||
+                                                    path.endsWith(".ini"))
                                                 editText = bytes.toString(
                                                     Charsets.UTF_8)
                                                 actionOutput = null
@@ -1482,8 +1515,14 @@ class MainActivity : ComponentActivity() {
                                                         .colorScheme
                                                         .onSurfaceVariant)
                                                 Spacer(Modifier.height(8.dp))
+                                                if (!editMode) {
+                                                    TextButton(onClick = {
+                                                        editMode = true }) {
+                                                        Text("✏️ Edit") }
+                                                }
                                                 OutlinedTextField(editText,
                                                     { editText = it },
+                                                    readOnly = !editMode,
                                                     modifier = Modifier
                                                         .fillMaxWidth()
                                                         .height(320.dp),
@@ -1553,6 +1592,17 @@ class MainActivity : ComponentActivity() {
                                                     editBusy = true
                                                     Thread {
                                                         try {
+                                                            if (path
+                                                                .startsWith(
+                                                                    "/etc/")) {
+                                                                runCatching {
+                                                                    SftpClient
+                                                                        .backup(
+                                                                            this@MainActivity,
+                                                                            server,
+                                                                            path)
+                                                                }
+                                                            }
                                                             SftpClient.write(
                                                                 this@MainActivity,
                                                                 server, path,
@@ -1605,15 +1655,60 @@ class MainActivity : ComponentActivity() {
                                             R.drawable.ic_refresh),
                                             "Muat ulang") }
                                 }
-                                Text(filePath,
-                                    style = MaterialTheme.typography
-                                        .bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant)
+                                Row(modifier = Modifier.horizontalScroll(
+                                    androidx.compose.foundation
+                                        .rememberScrollState()),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                    var acc = ""
+                                    filePath.split("/").filter {
+                                        it.isNotEmpty() }.forEach { part ->
+                                        acc += "/$part"
+                                        val target = acc
+                                        Text("› ", color = MaterialTheme
+                                            .colorScheme.onSurfaceVariant)
+                                        TextButton(onClick = {
+                                            openDir(target) },
+                                            contentPadding =
+                                                PaddingValues(4.dp)) {
+                                            Text(part) }
+                                    }
+                                    if (filePath.startsWith("/etc")) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(shape =
+                                            RoundedCornerShape(50),
+                                            color = Color(0xFFF79009)
+                                                .copy(alpha = 0.18f)) {
+                                            Text("Area Konfigurasi",
+                                                Modifier.padding(
+                                                    horizontal = 8.dp,
+                                                    vertical = 3.dp),
+                                                style = MaterialTheme
+                                                    .typography.labelSmall,
+                                                color = Color(0xFFF79009),
+                                                fontWeight =
+                                                    FontWeight.Bold)
+                                        }
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    IconButton(onClick = {
+                                        showHidden = !showHidden }) {
+                                        Text(if (showHidden) "👁"
+                                            else "🙈") }
+                                }
                                 Spacer(Modifier.height(12.dp))
                                 OutlinedTextField(fileSearch,
                                     { fileSearch = it },
-                                    placeholder = { Text("Cari berkas") },
+                                    placeholder = {
+                                        Text("Cari berkas di folder ini") },
+                                    leadingIcon = { Text("🔍") },
+                                    trailingIcon = {
+                                        if (fileSearch.isNotEmpty()) {
+                                            IconButton(onClick = {
+                                                fileSearch = "" }) {
+                                                Text("✕") }
+                                        }
+                                    },
                                     shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true)
@@ -1645,16 +1740,27 @@ class MainActivity : ComponentActivity() {
                                     Arrangement.spacedBy(8.dp),
                                     verticalAlignment =
                                         Alignment.CenterVertically) {
-                                    AssistChip(onClick = {
-                                        newFolder = true },
-                                        label = { Text("+ Folder") })
+                                    Text("Urut:",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant)
                                     listOf("Nama", "Ukuran", "Tanggal")
                                         .forEach { mode ->
                                             FilterChip(
                                                 selected = fileSort == mode,
                                                 onClick = {
-                                                    fileSort = mode },
-                                                label = { Text(mode) })
+                                                    if (fileSort == mode) {
+                                                        sortAsc = !sortAsc
+                                                    } else {
+                                                        fileSort = mode
+                                                        sortAsc = true
+                                                    } },
+                                                label = {
+                                                    Text(mode + if (
+                                                        fileSort == mode)
+                                                        if (sortAsc) " ↑"
+                                                        else " ↓" else "") })
                                         }
                                 }
                                 if (newFolder) {
@@ -1716,6 +1822,29 @@ class MainActivity : ComponentActivity() {
                                                     renameName = parts[1]
                                                     menuFor = null
                                                 }) { Text("Ganti nama") }
+                                                TextButton(onClick = {
+                                                    menuFor = null
+                                                    if (parts[0] == "f") {
+                                                        openFile(filePath
+                                                            .trimEnd('/') +
+                                                            "/" + parts[1])
+                                                    }
+                                                }) { Text("Edit teks") }
+                                                TextButton(onClick = {
+                                                    chmodFor = parts
+                                                    chmodText = parts
+                                                        .getOrNull(4)
+                                                        ?.toIntOrNull()
+                                                        ?.let { "0" +
+                                                            Integer
+                                                                .toOctalString(
+                                                                    it and
+                                                                        0x1FF)
+                                                                .padStart(
+                                                                    3, '0') }
+                                                        ?: "0644"
+                                                    menuFor = null
+                                                }) { Text("Ubah izin (chmod)") }
                                                 TextButton(onClick = {
                                                     deleteFor = parts
                                                     menuFor = null
@@ -1822,9 +1951,57 @@ class MainActivity : ComponentActivity() {
                                                 Text("Batal") }
                                         })
                                 }
+                                chmodFor?.let { parts ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            chmodFor = null },
+                                        title = {
+                                            Text("Izin ${parts[1]}") },
+                                        text = {
+                                            OutlinedTextField(chmodText,
+                                                { chmodText = it },
+                                                label = {
+                                                    Text("Oktal, mis. 0644") },
+                                                singleLine = true)
+                                        },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                val mode = chmodText.trim()
+                                                    .toIntOrNull(8)
+                                                val target = filePath
+                                                    .trimEnd('/') + "/" +
+                                                    parts[1]
+                                                chmodFor = null
+                                                if (mode != null) Thread {
+                                                    try {
+                                                        SftpClient.chmod(
+                                                            this@MainActivity,
+                                                            server, target,
+                                                            mode)
+                                                        mainHandler.post {
+                                                            openDir(filePath)
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        mainHandler.post {
+                                                            actionOutput =
+                                                                "Gagal: " +
+                                                                    e.message
+                                                        }
+                                                    }
+                                                }.start()
+                                            }) { Text("Terapkan") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                chmodFor = null }) {
+                                                Text("Batal") }
+                                        })
+                                }
                                 val shown = fileList.map {
                                     it.split("\t") }
                                     .filter { it.size >= 2 &&
+                                        (showHidden ||
+                                            !it[1].startsWith(".")) &&
                                         it[1].contains(fileSearch, true) }
                                     .sortedWith(when (fileSort) {
                                         "Ukuran" -> compareBy(
@@ -1839,6 +2016,13 @@ class MainActivity : ComponentActivity() {
                                             { it[0] != "d" },
                                             { it[1].lowercase() })
                                     })
+                                if (fileSearch.isNotEmpty()) {
+                                    Text("${shown.size} hasil di folder ini",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant)
+                                }
                                 if (fileList.isEmpty()) {
                                     Spacer(Modifier.height(24.dp))
                                     Text("Folder kosong atau belum dimuat. " +
@@ -1909,21 +2093,24 @@ class MainActivity : ComponentActivity() {
                                                         .compose.ui.text
                                                         .style.TextOverflow
                                                         .Ellipsis)
-                                                Text(if (dateText.isEmpty())
-                                                    sizeText
-                                                else "$sizeText · $dateText",
+                                                val perm = parts
+                                                    .getOrNull(4)
+                                                    ?.toIntOrNull()?.let {
+                                                        "0" + Integer
+                                                            .toOctalString(
+                                                                it and 0x1FF)
+                                                            .padStart(3, '0')
+                                                    } ?: ""
+                                                Text(listOf(sizeText,
+                                                    dateText, perm)
+                                                    .filter { it.isNotEmpty() }
+                                                    .joinToString(" · ")),
                                                     style = MaterialTheme
                                                         .typography.bodySmall,
                                                     color = MaterialTheme
                                                         .colorScheme
                                                         .onSurfaceVariant)
                                             }
-                                            if (isDir) Icon(painterResource(
-                                                R.drawable.ic_chevron_right),
-                                                null,
-                                                tint = MaterialTheme
-                                                    .colorScheme
-                                                    .onSurfaceVariant)
                                             IconButton(onClick = {
                                                 menuFor = parts }) {
                                                 Text("⋮", style =
@@ -1939,6 +2126,34 @@ class MainActivity : ComponentActivity() {
                                 }
                                 }
                                 }
+                                }
+                                Row(Modifier.fillMaxWidth(),
+                                    horizontalArrangement =
+                                        Arrangement.End) {
+                                    Column(horizontalAlignment =
+                                        Alignment.End) {
+                                        if (fabMenu) {
+                                            AssistChip(onClick = {
+                                                fabMenu = false
+                                                newFolder = true },
+                                                label = {
+                                                    Text("Buat Folder") })
+                                            Spacer(Modifier.height(6.dp))
+                                            AssistChip(onClick = {
+                                                fabMenu = false
+                                                actionOutput =
+                                                    "Unggah: pilih berkas " +
+                                                        "dari menu berikutnya."
+                                            }, label = {
+                                                Text("Unggah Berkas") })
+                                            Spacer(Modifier.height(6.dp))
+                                        }
+                                        FloatingActionButton(onClick = {
+                                            fabMenu = !fabMenu }) {
+                                            Text("+", style = MaterialTheme
+                                                .typography.headlineMedium)
+                                        }
+                                    }
                                 }
                                 if (detailTab == 0 && live.disks.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
