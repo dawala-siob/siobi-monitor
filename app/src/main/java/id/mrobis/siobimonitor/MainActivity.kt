@@ -1520,7 +1520,33 @@ class MainActivity : ComponentActivity() {
                                         Text("Buka terminal SSH")
                                     }
                                 } else {
-                                    Box {
+                                    androidx.compose.ui.window.Dialog(
+                                        onDismissRequest = {},
+                                        properties = androidx.compose.ui
+                                            .window.DialogProperties(
+                                                usePlatformDefaultWidth =
+                                                    false)) {
+                                    Surface(color = Color(0xFF0B0F14),
+                                        modifier = Modifier
+                                            .fillMaxSize()) {
+                                    Column(Modifier.fillMaxSize()
+                                        .padding(12.dp)) {
+                                    Row(verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                        Text(server.name + " — " +
+                                            server.user,
+                                            color = Color(0xFFE6EDF3),
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f))
+                                        TextButton(onClick = {
+                                            termShell?.close()
+                                            termShell = null
+                                            sendAudit(server.name,
+                                                "terminal", "sesi ditutup",
+                                                true)
+                                        }) { Text("Putuskan") }
+                                    }
+                                    Box(Modifier.weight(1f)) {
                                     androidx.compose.foundation.text
                                         .BasicTextField(termKeys,
                                             { new ->
@@ -1557,8 +1583,7 @@ class MainActivity : ComponentActivity() {
                                         RoundedCornerShape(12.dp),
                                         color = Color(0xFF101418),
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(320.dp)) {
+                                            .fillMaxSize()) {
                                         Text(termOut.ifEmpty { "…" },
                                             style = MaterialTheme
                                                 .typography.bodySmall
@@ -1611,6 +1636,9 @@ class MainActivity : ComponentActivity() {
                                                 "terminal", "sesi ditutup",
                                                 true)
                                         }, label = { Text("Putuskan") })
+                                    }
+                                    }
+                                    }
                                     }
                                 }
                                 }
