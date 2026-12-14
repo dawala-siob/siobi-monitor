@@ -1397,6 +1397,20 @@ class MainActivity : ComponentActivity() {
                                 Spacer(Modifier.height(12.dp))
                                 var fileSearch by remember {
                                     mutableStateOf("") }
+                                var fileSort by remember {
+                                    mutableStateOf("Nama") }
+                                var newFolder by remember {
+                                    mutableStateOf(false) }
+                                var newFolderName by remember {
+                                    mutableStateOf("") }
+                                var menuFor by remember {
+                                    mutableStateOf<List<String>?>(null) }
+                                var renameFor by remember {
+                                    mutableStateOf<List<String>?>(null) }
+                                var renameName by remember {
+                                    mutableStateOf("") }
+                                var deleteFor by remember {
+                                    mutableStateOf<List<String>?>(null) }
                                 fun openDir(path: String) {
                                     filePath = path
                                     actionOutput = "Memuat…"
@@ -1627,13 +1641,204 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                 }
+                                Row(horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                    AssistChip(onClick = {
+                                        newFolder = true },
+                                        label = { Text("+ Folder") })
+                                    listOf("Nama", "Ukuran", "Tanggal")
+                                        .forEach { mode ->
+                                            FilterChip(
+                                                selected = fileSort == mode,
+                                                onClick = {
+                                                    fileSort = mode },
+                                                label = { Text(mode) })
+                                        }
+                                }
+                                if (newFolder) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            newFolder = false },
+                                        title = { Text("Folder baru") },
+                                        text = {
+                                            OutlinedTextField(newFolderName,
+                                                { newFolderName = it },
+                                                label = {
+                                                    Text("Nama folder") },
+                                                singleLine = true)
+                                        },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                val name = newFolderName
+                                                    .trim()
+                                                newFolder = false
+                                                if (name.isNotEmpty()) {
+                                                    Thread {
+                                                        try {
+                                                            SftpClient.mkdir(
+                                                                this@MainActivity,
+                                                                server,
+                                                                filePath
+                                                                    .trimEnd('/') +
+                                                                    "/" + name)
+                                                            mainHandler.post {
+                                                                openDir(
+                                                                    filePath)
+                                                            }
+                                                        } catch (e: Exception) {
+                                                            mainHandler.post {
+                                                                actionOutput =
+                                                                    "Gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }
+                                            }) { Text("Buat") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                newFolder = false }) {
+                                                Text("Batal") }
+                                        })
+                                }
+                                menuFor?.let { parts ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            menuFor = null },
+                                        title = { Text(parts[1]) },
+                                        text = {
+                                            Column {
+                                                TextButton(onClick = {
+                                                    renameFor = parts
+                                                    renameName = parts[1]
+                                                    menuFor = null
+                                                }) { Text("Ganti nama") }
+                                                TextButton(onClick = {
+                                                    deleteFor = parts
+                                                    menuFor = null
+                                                }) {
+                                                    Text("Hapus",
+                                                        color = MaterialTheme
+                                                            .colorScheme
+                                                            .error)
+                                                }
+                                            }
+                                        },
+                                        confirmButton = {},
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                menuFor = null }) {
+                                                Text("Tutup") }
+                                        })
+                                }
+                                renameFor?.let { parts ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            renameFor = null },
+                                        title = { Text("Ganti nama") },
+                                        text = {
+                                            OutlinedTextField(renameName,
+                                                { renameName = it },
+                                                singleLine = true)
+                                        },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                val from = filePath
+                                                    .trimEnd('/') + "/" +
+                                                    parts[1]
+                                                val to = filePath
+                                                    .trimEnd('/') + "/" +
+                                                    renameName.trim()
+                                                renameFor = null
+                                                Thread {
+                                                    try {
+                                                        SftpClient.rename(
+                                                            this@MainActivity,
+                                                            server, from, to)
+                                                        mainHandler.post {
+                                                            openDir(filePath)
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        mainHandler.post {
+                                                            actionOutput =
+                                                                "Gagal: " +
+                                                                    e.message
+                                                        }
+                                                    }
+                                                }.start()
+                                            }) { Text("Simpan") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                renameFor = null }) {
+                                                Text("Batal") }
+                                        })
+                                }
+                                deleteFor?.let { parts ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            deleteFor = null },
+                                        title = {
+                                            Text("Hapus ${parts[1]}?") },
+                                        text = {
+                                            Text("Tindakan ini tidak " +
+                                                "bisa dibatalkan.") },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                val target = filePath
+                                                    .trimEnd('/') + "/" +
+                                                    parts[1]
+                                                val isDir = parts[0] == "d"
+                                                deleteFor = null
+                                                Thread {
+                                                    try {
+                                                        SftpClient.delete(
+                                                            this@MainActivity,
+                                                            server, target,
+                                                            isDir)
+                                                        sendAudit(
+                                                            server.name,
+                                                            "hapus", target,
+                                                            true)
+                                                        mainHandler.post {
+                                                            openDir(filePath)
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        mainHandler.post {
+                                                            actionOutput =
+                                                                "Gagal: " +
+                                                                    e.message
+                                                        }
+                                                    }
+                                                }.start()
+                                            }) { Text("Hapus") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                deleteFor = null }) {
+                                                Text("Batal") }
+                                        })
+                                }
                                 val shown = fileList.map {
                                     it.split("\t") }
                                     .filter { it.size >= 2 &&
                                         it[1].contains(fileSearch, true) }
-                                    .sortedWith(compareBy(
-                                        { it[0] != "d" },
-                                        { it[1].lowercase() }))
+                                    .sortedWith(when (fileSort) {
+                                        "Ukuran" -> compareBy(
+                                            { it[0] != "d" },
+                                            { -(it.getOrNull(2)
+                                                ?.toLongOrNull() ?: 0) })
+                                        "Tanggal" -> compareBy(
+                                            { it[0] != "d" },
+                                            { -(it.getOrNull(3)
+                                                ?.toLongOrNull() ?: 0) })
+                                        else -> compareBy(
+                                            { it[0] != "d" },
+                                            { it[1].lowercase() })
+                                    })
                                 if (fileList.isEmpty()) {
                                     Spacer(Modifier.height(24.dp))
                                     Text("Folder kosong atau belum dimuat. " +
@@ -1719,6 +1924,11 @@ class MainActivity : ComponentActivity() {
                                                 tint = MaterialTheme
                                                     .colorScheme
                                                     .onSurfaceVariant)
+                                            IconButton(onClick = {
+                                                menuFor = parts }) {
+                                                Text("⋮", style =
+                                                    MaterialTheme.typography
+                                                        .titleLarge) }
                                         }
                                     }
                                     HorizontalDivider(

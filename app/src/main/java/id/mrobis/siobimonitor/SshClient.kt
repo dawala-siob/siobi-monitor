@@ -392,6 +392,39 @@ object SftpClient {
         }
     }
 
+    private fun channel(context: Context, server: ServerConfig):
+        com.jcraft.jsch.ChannelSftp {
+        val ch = session(context, server)
+            .openChannel("sftp") as com.jcraft.jsch.ChannelSftp
+        ch.connect(8000)
+        return ch
+    }
+
+    fun mkdir(context: Context, server: ServerConfig, path: String) {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val ch = channel(context, server)
+        try { ch.mkdir(clean) } finally { ch.disconnect() }
+    }
+
+    fun rename(context: Context, server: ServerConfig,
+        from: String, to: String) {
+        val a = guard(from) ?: throw Exception("Path ditolak.")
+        val b = guard(to) ?: throw Exception("Path ditolak.")
+        val ch = channel(context, server)
+        try { ch.rename(a, b) } finally { ch.disconnect() }
+    }
+
+    fun delete(context: Context, server: ServerConfig,
+        path: String, isDir: Boolean) {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val ch = channel(context, server)
+        try {
+            if (isDir) ch.rmdir(clean) else ch.rm(clean)
+        } finally { ch.disconnect() }
+    }
+
     fun readTail(context: Context, server: ServerConfig,
         path: String): String {
         val clean = guard(path)
