@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -2944,7 +2945,7 @@ class MainActivity : ComponentActivity() {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
                 }
-                items(deadmanLines, key = { "dm-" + it }) { line ->
+                itemsIndexed(deadmanLines, key = { i, _ -> "dm-$i" }) { _, line ->
                     Text(line, style = MaterialTheme.typography.bodyMedium,
                         color = if ("TERLAMBAT" in line) scheme.error
                             else scheme.onSurface)
@@ -2956,8 +2957,8 @@ class MainActivity : ComponentActivity() {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold)
                 }
-                items(auditLines.take(if (showAllAudit) 20 else 5),
-                    key = { "au-" + it }) { line ->
+                itemsIndexed(auditLines.take(if (showAllAudit) 20 else 5),
+                    key = { i, _ -> "au-$i" }) { _, line ->
                     Text(line, style = MaterialTheme.typography.bodySmall,
                         color = if (line.endsWith("✗")) scheme.error
                             else scheme.onSurfaceVariant,
