@@ -868,7 +868,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 liveExtras[server.id]?.let { live ->
-                    if (live.historyCpu.size >= 2) {
+                    if (detailTab == 0 && live.historyCpu.size >= 2) {
                         val sparkColor = MaterialTheme.colorScheme.primary
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("", style = MaterialTheme.typography.labelSmall,
@@ -972,7 +972,7 @@ class MainActivity : ComponentActivity() {
                         "${Insights.formatGb(m.diskUsedKb)} / " +
                             Insights.formatGb(m.diskTotalKb))
                     Spacer(Modifier.height(10.dp))
-                    MetricBar("Beban CPU",
+                    MetricBar("Load average",
                         (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
                         "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
                     Spacer(Modifier.height(12.dp))
@@ -1002,7 +1002,7 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.size(7.dp).clip(CircleShape).background(color))
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    if (m != null && m.online) "${m.healthScore} · ${m.statusLabel}"
+                    if (m != null && m.online) m.statusLabel
                     else "Offline",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold, color = color
@@ -1056,8 +1056,9 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun DetailScreen(server: ServerConfig, m: Metrics?) {
         var actionOutput by remember { mutableStateOf<String?>(null) }
+        var detailTab by remember { mutableStateOf(0) }
         var confirmRestart by remember { mutableStateOf<String?>(null) }
-        var filePath by remember { mutableStateOf("/") }
+        var filePath by remember { mutableStateOf("/var/log") }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1126,7 +1127,7 @@ class MainActivity : ComponentActivity() {
                     TextButton(onClick = {
                         confirmRestart = null
                         runAction("restart", service)
-                    }) { Text("Restart") }
+                    }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF79009))) { Text("Restart") }
                 },
                 dismissButton = {
                     TextButton(onClick = { confirmRestart = null }) {
@@ -1135,12 +1136,21 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            item {
+            if (detailTab == 0) item {
                 Card(
                     shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(
@@ -1163,18 +1173,33 @@ class MainActivity : ComponentActivity() {
                         }
                         Spacer(Modifier.height(8.dp))
                         if (System.currentTimeMillis() < mutedUntil) {
-                            TextButton(onClick = {
+                            val sisa = ((mutedUntil -
+                                System.currentTimeMillis()) / 60000)
+                                .coerceAtLeast(1)
+                            OutlinedButton(onClick = {
                                 mutePrefs.edit().remove(server.id).apply()
                                 mutedUntil = 0
-                            }) { Text("Maintenance aktif · ketuk untuk akhiri") }
+                            }) { Text("🔕 Maintenance aktif · sisa $sisa mnt · akhiri") }
                         } else {
-                            TextButton(onClick = {
-                                val until = System.currentTimeMillis() +
-                                    30 * 60 * 1000
-                                mutePrefs.edit().putLong(server.id, until)
-                                    .apply()
-                                mutedUntil = until
-                            }) { Text("Maintenance 30 menit (bisu alert)") }
+                            Row(horizontalArrangement =
+                                Arrangement.spacedBy(8.dp)) {
+                                listOf(30 to "30m", 60 to "1j",
+                                    120 to "2j").forEach { (mnt, label) ->
+                                    OutlinedButton(onClick = {
+                                        val until =
+                                            System.currentTimeMillis() +
+                                                mnt * 60 * 1000L
+                                        mutePrefs.edit()
+                                            .putLong(server.id, until)
+                                            .apply()
+                                        mutedUntil = until
+                                    }) { Text("🔕 $label") }
+                                }
+                            }
+                            Text("Maintenance: bisu alert server ini",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant)
                         }
                         if (m != null && m.online) {
                             Spacer(Modifier.height(6.dp))
@@ -1188,7 +1213,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            if (m != null && m.online) {
+            if (m != null && m.online && detailTab == 0) {
                 item {
                     Card(
                         shape = RoundedCornerShape(24.dp),
@@ -1207,7 +1232,7 @@ class MainActivity : ComponentActivity() {
                                 "${Insights.formatGb(m.diskUsedKb)} / " +
                                     Insights.formatGb(m.diskTotalKb))
                             Spacer(Modifier.height(12.dp))
-                            MetricBar("Beban CPU",
+                            MetricBar("Load average",
                                 (m.loadPerCore * 100).roundToInt().coerceIn(0, 100),
                                 "load ${Insights.formatLoad(m.load1)} · ${m.cores} core")
                         }
@@ -1229,9 +1254,9 @@ class MainActivity : ComponentActivity() {
                                     AssistChip(onClick = {}, label = { Text("LIVE") })
                                 }
                                 Spacer(Modifier.height(14.dp))
-                                MetricBar("CPU", live.cpuPercent.roundToInt().coerceIn(0, 100),
-                                    String.format(Locale.US, "%.1f%%", live.cpuPercent))
-                                if (live.historyCpu.size >= 2) {
+                                MetricBar("CPU realtime", live.cpuPercent.roundToInt().coerceIn(0, 100),
+                                    String.format(Locale("id"), "%.1f%%", live.cpuPercent))
+                                if (detailTab == 0 && live.historyCpu.size >= 2) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Riwayat 1 jam — CPU (hijau) · RAM (ungu)",
                                         style = MaterialTheme.typography.titleSmall,
@@ -1265,7 +1290,7 @@ class MainActivity : ComponentActivity() {
                                     "   ↑ ${RealtimeParser.formatBps(live.netTxBps)}" +
                                     if (live.tempC > 0) "   ·   Suhu ${live.tempC.roundToInt()}°C" else "",
                                     style = MaterialTheme.typography.bodyMedium)
-                                if (live.services.isNotEmpty()) {
+                                if (detailTab == 1 && live.services.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Service", style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold)
@@ -1273,8 +1298,8 @@ class MainActivity : ComponentActivity() {
                                         Row(verticalAlignment =
                                             Alignment.CenterVertically) {
                                             Text(
-                                                if (active) "● $name — jalan"
-                                                else "○ $name — BERHENTI",
+                                                if (active) "🟢 $name — jalan"
+                                                else "🔴 $name — BERHENTI",
                                                 style = MaterialTheme.typography
                                                     .bodyMedium,
                                                 color = if (active)
@@ -1288,21 +1313,11 @@ class MainActivity : ComponentActivity() {
                                             }) { Text("Log") }
                                             TextButton(onClick = {
                                                 confirmRestart = name
-                                            }) { Text("Restart") }
+                                            }, colors = ButtonDefaults.textButtonColors(contentColor = Color(0xFFF79009))) { Text("Restart") }
                                         }
                                     }
-                                    actionOutput?.let { output ->
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(output,
-                                            style = MaterialTheme.typography
-                                                .bodySmall.copy(
-                                                    fontFamily = androidx.compose
-                                                        .ui.text.font.FontFamily
-                                                        .Monospace),
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant)
-                                    }
                                 }
+                                if (detailTab == 1) {
                                 Spacer(Modifier.height(16.dp))
                                 Text("Terminal aman",
                                     style = MaterialTheme.typography.titleSmall,
@@ -1326,8 +1341,55 @@ class MainActivity : ComponentActivity() {
                                         }, label = { Text(label) })
                                     }
                                 }
+                                actionOutput?.let { output ->
+                                    Spacer(Modifier.height(10.dp))
+                                    Surface(shape = RoundedCornerShape(12.dp),
+                                        color = Color(0xFF101418),
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Column(Modifier.padding(12.dp)) {
+                                            Row {
+                                                Text("Keluaran",
+                                                    color = Color(0xFF9FB0C0),
+                                                    style = MaterialTheme
+                                                        .typography.labelMedium,
+                                                    modifier = Modifier
+                                                        .weight(1f))
+                                                TextButton(onClick = {
+                                                    val cm = getSystemService(
+                                                        Context.CLIPBOARD_SERVICE)
+                                                        as android.content
+                                                            .ClipboardManager
+                                                    cm.setPrimaryClip(
+                                                        android.content.ClipData
+                                                            .newPlainText(
+                                                                "keluaran",
+                                                                output))
+                                                }) { Text("Salin") }
+                                                TextButton(onClick = {
+                                                    actionOutput = null
+                                                }) { Text("Tutup") }
+                                            }
+                                            Text(output,
+                                                style = MaterialTheme
+                                                    .typography.bodySmall
+                                                    .copy(fontFamily =
+                                                        androidx.compose.ui
+                                                            .text.font
+                                                            .FontFamily
+                                                            .Monospace),
+                                                color = Color(0xFFE6EDF3),
+                                                modifier = Modifier
+                                                    .horizontalScroll(
+                                                        androidx.compose
+                                                            .foundation
+                                                            .rememberScrollState()))
+                                        }
+                                    }
+                                }
+                                }
+                                if (detailTab == 2) {
                                 Spacer(Modifier.height(12.dp))
-                                Text("File Manager",
+                                Text("File Manager · Read-Only",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold)
                                 var fileSearch by remember {
@@ -1347,8 +1409,8 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier.horizontalScroll(
                                         androidx.compose.foundation
                                             .rememberScrollState())) {
-                                    TextButton(onClick = { openDir("/") }) {
-                                        Text("🏠 /") }
+                                    TextButton(onClick = { openDir("/var/log") }) {
+                                        Text("🏠 Akar izin") }
                                     var acc = ""
                                     filePath.split("/").filter {
                                         it.isNotEmpty() }.forEach { part ->
@@ -1371,7 +1433,7 @@ class MainActivity : ComponentActivity() {
                                     Spacer(Modifier.width(8.dp))
                                     Button(onClick = {
                                         openDir(filePath) }) {
-                                        Text("Muat") }
+                                        Text("↻ Muat ulang") }
                                 }
                                 Spacer(Modifier.height(8.dp))
                                 // Kepala tabel
@@ -1403,7 +1465,7 @@ class MainActivity : ComponentActivity() {
                                         { it[0] != "d" },
                                         { it[1].lowercase() }))
                                 if (fileList.isEmpty()) {
-                                    Text("Ketuk Muat untuk membuka " +
+                                    Text("Ketuk Muat ulang untuk membuka " +
                                         filePath,
                                         style = MaterialTheme.typography
                                             .bodySmall,
@@ -1426,7 +1488,7 @@ class MainActivity : ComponentActivity() {
                                                 size / 1e3)
                                         else -> "$size B"
                                     }
-                                    val dateText = if (mtime > 0)
+                                    val dateText = if (mtime > 86400)
                                         java.text.SimpleDateFormat(
                                             "dd MMM HH:mm",
                                             java.util.Locale("id"))
@@ -1488,7 +1550,8 @@ class MainActivity : ComponentActivity() {
                                     HorizontalDivider(color = MaterialTheme
                                         .colorScheme.surfaceVariant)
                                 }
-                                if (live.disks.isNotEmpty()) {
+                                }
+                                if (detailTab == 0 && live.disks.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Disk per mount",
                                         style = MaterialTheme.typography.titleSmall,
@@ -1496,24 +1559,27 @@ class MainActivity : ComponentActivity() {
                                     live.disks.forEach { (mount, used, total) ->
                                         val pct = if (total > 0)
                                             (used / total * 100).roundToInt() else 0
-                                        Text("$mount — ${"%.1f".format(used)}/" +
-                                            "${"%.1f".format(total)} GB ($pct%)",
+                                        Text("$mount — " +
+                                            String.format(Locale("id"),
+                                                "%.1f/%.1f GiB (%d%%)",
+                                                used / 1.073741824,
+                                                total / 1.073741824, pct),
                                             style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                                if (live.ifaces.isNotEmpty()) {
+                                if (detailTab == 0 && live.ifaces.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Jaringan per antarmuka",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.SemiBold)
-                                    live.ifaces.forEach { (name, rx, tx) ->
+                                    live.ifaces.filter { it.second > 0 || it.third > 0 }.forEach { (name, rx, tx) ->
                                         Text("$name — turun " +
                                             "${RealtimeParser.formatBps(rx)} · naik " +
                                             RealtimeParser.formatBps(tx),
                                             style = MaterialTheme.typography.bodyMedium)
                                     }
                                 }
-                                if (live.topProcesses.isNotEmpty()) {
+                                if (detailTab == 0 && live.topProcesses.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
                                     Text("Proses teratas (RAM)",
                                         style = MaterialTheme.typography.titleSmall,
@@ -1527,8 +1593,8 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                item {
-                    val history = historyFor(server.id)
+                if (detailTab == 3) item {
+                    val history = historyFor(server.id) + listOfNotNull(m?.healthScore)
                     Card(
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(
@@ -1553,7 +1619,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                item {
+                if (detailTab == 3) item {
                     Card(
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(
@@ -1567,7 +1633,7 @@ class MainActivity : ComponentActivity() {
                                     "${Insights.formatLoad(m.load5)} / " +
                                     "${Insights.formatLoad(m.load15)}")
                             InfoRow("Uptime", Insights.formatUptime(m.uptimeSec))
-                            InfoRow("Latensi SSH", "${m.latencyMs} ms")
+                            InfoRow("Latensi SSH", if (m.latencyMs > 0) "${m.latencyMs} ms" else "— (mode agent)")
                             InfoRow("Terakhir diperiksa",
                                 if (m.isSeed) "Data contoh"
                                 else SimpleDateFormat("HH:mm:ss", Locale("id"))
@@ -1576,6 +1642,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
         }
     }
 
@@ -1625,6 +1692,15 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun SettingsScreen(onOpen: (SettingsPage) -> Unit) {
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1751,6 +1827,15 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun KeyScreen() {
         val scheme = MaterialTheme.colorScheme
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1862,6 +1947,15 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun UpdateScreen() {
         val scheme = MaterialTheme.colorScheme
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1926,6 +2020,15 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun AboutScreen() {
         val scheme = MaterialTheme.colorScheme
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2050,6 +2153,15 @@ class MainActivity : ComponentActivity() {
         var adding by remember { mutableStateOf(false) }
         var deleting by remember { mutableStateOf<ServerConfig?>(null) }
 
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2273,6 +2385,15 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun RealtimeScreen() {
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2439,6 +2560,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2552,6 +2682,15 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit) { fetchChecks() }
         var name by remember { mutableStateOf("") }
         var url by remember { mutableStateOf("https://") }
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2803,6 +2942,15 @@ class MainActivity : ComponentActivity() {
     private fun ReportScreen() {
         LaunchedEffect(Unit) { fetchReport(); fetchChecks(); fetchAuditAndDeadmen() }
         val scheme = MaterialTheme.colorScheme
+        Column {
+        TabRow(selectedTabIndex = detailTab) {
+            listOf("Ringkasan", "Kontrol", "Berkas", "Info")
+                .forEachIndexed { i, label ->
+                    Tab(selected = detailTab == i,
+                        onClick = { detailTab = i },
+                        text = { Text(label) })
+                }
+        }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -2820,7 +2968,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            item {
+            if (detailTab == 0) item {
                 Card(
                     shape = RoundedCornerShape(28.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -3109,7 +3257,7 @@ class MainActivity : ComponentActivity() {
                                 ?.replace(Regex("[^a-z0-9]+"), "-")?.trim('-') ==
                                 entry.id
                         }?.value)?.let { live ->
-                            if (live.historyCpu.size >= 2) {
+                            if (detailTab == 0 && live.historyCpu.size >= 2) {
                                 Spacer(Modifier.height(14.dp))
                                 Text("● CPU   ● RAM   (garis putus-putus 80/90%)",
                                     style = MaterialTheme.typography.labelMedium,

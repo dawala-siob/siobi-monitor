@@ -206,8 +206,8 @@ object Insights {
 
     fun formatGb(kb: Long): String {
         val gb = kb / 1024.0 / 1024.0
-        return if (gb >= 100) String.format(java.util.Locale.US, "%.0f GB", gb)
-        else String.format(java.util.Locale.US, "%.1f GB", gb)
+        return if (gb >= 100) String.format(java.util.Locale("id"), "%.0f GiB", gb)
+        else String.format(java.util.Locale("id"), "%.1f GiB", gb)
     }
 }
 

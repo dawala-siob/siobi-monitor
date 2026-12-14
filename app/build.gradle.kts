@@ -12,8 +12,8 @@ android {
         applicationId = "id.mrobis.siobimonitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 37
-        versionName = "2.16.1"
+        versionCode = 38
+        versionName = "2.17.0"
     }
 
     signingConfigs {

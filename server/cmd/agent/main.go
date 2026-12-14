@@ -395,8 +395,29 @@ func topProcesses(n int) []Process {
 		}
 		rssPages, _ := strconv.ParseFloat(f[1], 64)
 		nameRaw, _ := os.ReadFile("/proc/" + e.Name() + "/comm")
+		name := strings.TrimSpace(string(nameRaw))
+		if cmdRaw, err := os.ReadFile("/proc/" + e.Name() + "/cmdline"); err == nil {
+			cmd := strings.TrimSpace(strings.ReplaceAll(string(cmdRaw), "\x00", " "))
+			if cmd != "" {
+				parts := strings.Fields(cmd)
+				base := parts[0]
+				if i := strings.LastIndex(base, "/"); i >= 0 {
+					base = base[i+1:]
+				}
+				name = base
+				for _, a := range parts[1:] {
+					if !strings.HasPrefix(a, "-") && len(a) > 2 {
+						name += " " + a
+						break
+					}
+				}
+				if len(name) > 48 {
+					name = name[:48]
+				}
+			}
+		}
 		procs = append(procs, Process{
-			Name:  strings.TrimSpace(string(nameRaw)),
+			Name:  name,
 			RssMb: rssPages * pageKb / 1024,
 		})
 	}
@@ -464,7 +485,7 @@ func disks() []Disk {
 
 // Terminal aman: hanya perintah preset, tanpa shell bebas.
 var presets = map[string]string{
-	"df":      "df -h",
+	"df":      "df -h -x tmpfs -x devtmpfs -x overlay",
 	"free":    "free -h",
 	"uptime":  "uptime",
 	"ps":      "ps aux --sort=-%mem 2>/dev/null | head -15 || ps w | head -15",
@@ -499,9 +520,27 @@ func cleanPath(p string) (string, bool) {
 		return "", false
 	}
 	// Blokir berkas rahasia yang jelas.
+	for _, blocked := range []string{"/proc", "/dev", "/sys", "/run",
+		"/root", "/boot"} {
+		if clean == blocked || strings.HasPrefix(clean, blocked+"/") {
+			return "", false
+		}
+	}
+	allowedRoots := []string{"/var/log", "/opt", "/srv", "/home",
+		"/etc", "/var/lib", "/usr/local", "/tmp"}
+	inside := clean == "/"
+	for _, root := range allowedRoots {
+		if clean == root || strings.HasPrefix(clean, root+"/") {
+			inside = true
+		}
+	}
+	if !inside {
+		return "", false
+	}
 	lower := strings.ToLower(clean)
 	for _, bad := range []string{"/.ssh", "id_rsa", "id_ed25519",
-		".env", "shadow", "private", "keystore", ".key", "token"} {
+		".env", "shadow", "private", "keystore", ".key", "token",
+		"credentials", "passwd"} {
 		if strings.Contains(lower, bad) {
 			return "", false
 		}
