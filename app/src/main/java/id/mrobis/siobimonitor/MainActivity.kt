@@ -1395,8 +1395,6 @@ class MainActivity : ComponentActivity() {
                                 }
                                 if (detailTab == 2) {
                                 Spacer(Modifier.height(12.dp))
-                                var fileGrid by remember {
-                                    mutableStateOf(true) }
                                 var fileSearch by remember {
                                     mutableStateOf("") }
                                 fun openDir(path: String) {
@@ -1408,40 +1406,35 @@ class MainActivity : ComponentActivity() {
                                 }
                                 Row(verticalAlignment =
                                     Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("Berkas",
-                                            style = MaterialTheme.typography
-                                                .titleMedium,
-                                            fontWeight = FontWeight.Bold)
-                                        Text("Hanya-baca · " +
-                                            "${fileList.size} item",
-                                            style = MaterialTheme.typography
-                                                .bodySmall,
-                                            color = MaterialTheme.colorScheme
-                                                .onSurfaceVariant)
-                                    }
+                                    Text(filePath.substringAfterLast('/')
+                                        .ifBlank { "Berkas" },
+                                        style = MaterialTheme.typography
+                                            .titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f))
                                     IconButton(onClick = {
                                         openDir(filePath) }) {
-                                        Text("↻", style = MaterialTheme
-                                            .typography.titleLarge) }
-                                    IconButton(onClick = {
-                                        fileGrid = !fileGrid }) {
-                                        Text(if (fileGrid) "☰" else "▦",
-                                            style = MaterialTheme.typography
-                                                .titleLarge) }
+                                        Icon(painterResource(
+                                            R.drawable.ic_refresh),
+                                            "Muat ulang") }
                                 }
-                                Spacer(Modifier.height(8.dp))
+                                Text(filePath,
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant)
+                                Spacer(Modifier.height(12.dp))
                                 OutlinedTextField(fileSearch,
                                     { fileSearch = it },
-                                    placeholder = {
-                                        Text("Cari di folder ini") },
-                                    leadingIcon = { Text("🔍") },
-                                    shape = RoundedCornerShape(50),
+                                    placeholder = { Text("Cari berkas") },
+                                    shape = RoundedCornerShape(14.dp),
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true)
-                                Spacer(Modifier.height(10.dp))
+                                Spacer(Modifier.height(8.dp))
                                 Row(horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp),
+                                    Arrangement.spacedBy(4.dp),
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
                                     modifier = Modifier.horizontalScroll(
                                         androidx.compose.foundation
                                             .rememberScrollState())) {
@@ -1449,38 +1442,16 @@ class MainActivity : ComponentActivity() {
                                         "/opt" to "Opt",
                                         "/srv" to "Srv",
                                         "/home" to "Home",
-                                        "/etc" to "Etc",
-                                        "/var/lib" to "Data").forEach {
+                                        "/etc" to "Etc").forEach {
                                         (path, label) ->
-                                        FilterChip(
-                                            selected = filePath == path,
-                                            onClick = { openDir(path) },
-                                            label = { Text(label) })
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Row(horizontalArrangement =
-                                    Arrangement.spacedBy(2.dp),
-                                    verticalAlignment =
-                                        Alignment.CenterVertically,
-                                    modifier = Modifier.horizontalScroll(
-                                        androidx.compose.foundation
-                                            .rememberScrollState())) {
-                                    TextButton(onClick = {
-                                        openDir("/var/log") }) {
-                                        Text("🏠") }
-                                    var acc = ""
-                                    filePath.split("/").filter {
-                                        it.isNotEmpty() }.forEach { part ->
-                                        acc += "/$part"
-                                        val target = acc
-                                        Text("›", color = MaterialTheme
-                                            .colorScheme.onSurfaceVariant)
                                         TextButton(onClick = {
-                                            openDir(target) }) {
-                                            Text(part,
-                                                fontWeight =
-                                                    FontWeight.SemiBold) }
+                                            openDir(path) }) {
+                                            Text(label,
+                                                fontWeight = if (
+                                                    filePath == path)
+                                                    FontWeight.Bold
+                                                else FontWeight.Normal)
+                                        }
                                     }
                                 }
                                 val shown = fileList.map {
@@ -1491,15 +1462,24 @@ class MainActivity : ComponentActivity() {
                                         { it[0] != "d" },
                                         { it[1].lowercase() }))
                                 if (fileList.isEmpty()) {
-                                    Spacer(Modifier.height(16.dp))
-                                    Text("📂  Ketuk ↻ untuk membuka " +
-                                        filePath,
+                                    Spacer(Modifier.height(24.dp))
+                                    Text("Folder kosong atau belum dimuat. " +
+                                        "Ketuk tombol muat ulang di atas.",
                                         style = MaterialTheme.typography
                                             .bodyMedium,
                                         color = MaterialTheme.colorScheme
                                             .onSurfaceVariant)
                                 }
-                                fun meta(parts: List<String>): String {
+                                AnimatedContent(targetState = filePath,
+                                    transitionSpec = {
+                                        (fadeIn() + slideInHorizontally {
+                                            it / 4 }) togetherWith
+                                            (fadeOut() +
+                                                slideOutHorizontally {
+                                                    -it / 4 })
+                                    }, label = "folder") { _ ->
+                                Column {
+                                shown.take(100).forEach { parts ->
                                     val isDir = parts[0] == "d"
                                     val size = parts.getOrNull(2)
                                         ?.toLongOrNull() ?: 0
@@ -1521,160 +1501,60 @@ class MainActivity : ComponentActivity() {
                                             java.util.Locale("id"))
                                             .format(java.util.Date(
                                                 mtime * 1000)) else ""
-                                    return if (dateText.isEmpty()) sizeText
-                                        else "$sizeText · $dateText"
-                                }
-                                fun iconOf(parts: List<String>): String =
-                                    when {
-                                        parts[0] == "d" -> "📁"
-                                        parts[1].endsWith(".log") -> "📜"
-                                        parts[1].endsWith(".conf") ||
-                                            parts[1].endsWith(".ini") ||
-                                            parts[1].endsWith(".yaml") ||
-                                            parts[1].endsWith(".yml") ||
-                                            parts[1].endsWith(".json") ||
-                                            parts[1].endsWith(".toml") -> "⚙️"
-                                        parts[1].endsWith(".sh") -> "🖥️"
-                                        parts[1].endsWith(".gz") ||
-                                            parts[1].endsWith(".zip") ||
-                                            parts[1].endsWith(".tar") -> "🗜️"
-                                        parts[1].endsWith(".db") ||
-                                            parts[1].endsWith(".sqlite") ->
-                                            "🗄️"
-                                        parts[1].endsWith(".png") ||
-                                            parts[1].endsWith(".jpg") -> "🖼️"
-                                        else -> "📄"
-                                    }
-                                fun openItem(parts: List<String>) {
-                                    val next = filePath.trimEnd('/') +
-                                        "/" + parts[1]
-                                    if (parts[0] == "d") openDir(next)
-                                    else runRelay("readfile", next)
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                if (fileGrid) {
-                                    shown.take(99).chunked(3)
-                                        .forEach { rowItems ->
-                                        Row(horizontalArrangement =
-                                            Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier
-                                                .fillMaxWidth()) {
-                                            rowItems.forEach { parts ->
-                                                Surface(onClick = {
-                                                    openItem(parts) },
-                                                    shape = RoundedCornerShape(
-                                                        18.dp),
-                                                    color = MaterialTheme
-                                                        .colorScheme
-                                                        .surfaceContainerLow,
-                                                    modifier = Modifier
-                                                        .weight(1f)) {
-                                                    Column(Modifier.padding(
-                                                        12.dp),
-                                                        horizontalAlignment =
-                                                            Alignment
-                                                                .CenterHorizontally) {
-                                                        Text(iconOf(parts),
-                                                            style =
-                                                                MaterialTheme
-                                                                    .typography
-                                                                    .headlineMedium)
-                                                        Spacer(Modifier
-                                                            .height(6.dp))
-                                                        Text(parts[1],
-                                                            style =
-                                                                MaterialTheme
-                                                                    .typography
-                                                                    .bodySmall,
-                                                            fontWeight =
-                                                                FontWeight
-                                                                    .SemiBold,
-                                                            maxLines = 2,
-                                                            overflow =
-                                                                androidx
-                                                                    .compose
-                                                                    .ui.text
-                                                                    .style
-                                                                    .TextOverflow
-                                                                    .Ellipsis)
-                                                        Text(meta(parts),
-                                                            style =
-                                                                MaterialTheme
-                                                                    .typography
-                                                                    .labelSmall,
-                                                            color =
-                                                                MaterialTheme
-                                                                    .colorScheme
-                                                                    .onSurfaceVariant,
-                                                            maxLines = 1)
-                                                    }
-                                                }
-                                            }
-                                            repeat(3 - rowItems.size) {
-                                                Spacer(Modifier.weight(1f))
-                                            }
-                                        }
-                                        Spacer(Modifier.height(10.dp))
-                                    }
-                                } else {
-                                    shown.take(100).forEach { parts ->
-                                        Surface(onClick = {
-                                            openItem(parts) },
-                                            shape = RoundedCornerShape(16.dp),
-                                            color = MaterialTheme.colorScheme
-                                                .surfaceContainerLow,
-                                            modifier = Modifier
-                                                .fillMaxWidth()) {
-                                            Row(Modifier.padding(12.dp),
-                                                verticalAlignment =
-                                                    Alignment
-                                                        .CenterVertically) {
-                                                Box(Modifier.size(44.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        MaterialTheme
-                                                            .colorScheme
-                                                            .primaryContainer),
-                                                    contentAlignment =
-                                                        Alignment.Center) {
-                                                    Text(iconOf(parts),
-                                                        style = MaterialTheme
-                                                            .typography
-                                                            .titleLarge)
-                                                }
-                                                Spacer(Modifier.width(12.dp))
-                                                Column(Modifier.weight(1f)) {
-                                                    Text(parts[1],
-                                                        style = MaterialTheme
-                                                            .typography
-                                                            .bodyMedium,
-                                                        fontWeight =
-                                                            FontWeight
-                                                                .SemiBold,
-                                                        maxLines = 1,
-                                                        overflow = androidx
-                                                            .compose.ui.text
-                                                            .style
-                                                            .TextOverflow
-                                                            .Ellipsis)
-                                                    Text(meta(parts),
-                                                        style = MaterialTheme
-                                                            .typography
-                                                            .bodySmall,
-                                                        color = MaterialTheme
-                                                            .colorScheme
-                                                            .onSurfaceVariant)
-                                                }
-                                                Text("›", style =
-                                                    MaterialTheme.typography
-                                                        .titleLarge,
+                                    Surface(onClick = {
+                                        val next = filePath.trimEnd('/') +
+                                            "/" + parts[1]
+                                        if (isDir) openDir(next)
+                                        else runRelay("readfile", next)
+                                    }, color = Color.Transparent,
+                                        modifier = Modifier.fillMaxWidth()) {
+                                        Row(Modifier.padding(
+                                            vertical = 10.dp),
+                                            verticalAlignment =
+                                                Alignment.CenterVertically) {
+                                            Icon(painterResource(
+                                                if (isDir)
+                                                    R.drawable.ic_folder
+                                                else R.drawable.ic_file),
+                                                null,
+                                                tint = Color.Unspecified,
+                                                modifier = Modifier
+                                                    .size(34.dp))
+                                            Spacer(Modifier.width(14.dp))
+                                            Column(Modifier.weight(1f)) {
+                                                Text(parts[1],
+                                                    style = MaterialTheme
+                                                        .typography
+                                                        .bodyLarge,
+                                                    maxLines = 1,
+                                                    overflow = androidx
+                                                        .compose.ui.text
+                                                        .style.TextOverflow
+                                                        .Ellipsis)
+                                                Text(if (dateText.isEmpty())
+                                                    sizeText
+                                                else "$sizeText · $dateText",
+                                                    style = MaterialTheme
+                                                        .typography.bodySmall,
                                                     color = MaterialTheme
                                                         .colorScheme
                                                         .onSurfaceVariant)
                                             }
+                                            if (isDir) Icon(painterResource(
+                                                R.drawable.ic_chevron_right),
+                                                null,
+                                                tint = MaterialTheme
+                                                    .colorScheme
+                                                    .onSurfaceVariant)
                                         }
-                                        Spacer(Modifier.height(8.dp))
                                     }
+                                    HorizontalDivider(
+                                        Modifier.padding(start = 48.dp),
+                                        color = MaterialTheme.colorScheme
+                                            .outlineVariant.copy(
+                                                alpha = 0.5f))
+                                }
+                                }
                                 }
                                 }
                                 if (detailTab == 0 && live.disks.isNotEmpty()) {
