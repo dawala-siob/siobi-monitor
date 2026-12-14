@@ -487,6 +487,22 @@ object SftpClient {
         exec(context, server, "cd " + quote(cleanDir) + " && " + cmd)
     }
 
+    fun copy(context: Context, server: ServerConfig,
+        from: String, toDir: String) {
+        val a = guard(from) ?: throw Exception("Path ditolak.")
+        val b = guard(toDir) ?: throw Exception("Path ditolak.")
+        exec(context, server, "cp -a -- " + quote(a) + " " +
+            quote(b + "/"))
+    }
+
+    fun move(context: Context, server: ServerConfig,
+        from: String, toDir: String) {
+        val a = guard(from) ?: throw Exception("Path ditolak.")
+        val b = guard(toDir) ?: throw Exception("Path ditolak.")
+        exec(context, server, "mv -- " + quote(a) + " " +
+            quote(b + "/"))
+    }
+
     fun readTail(context: Context, server: ServerConfig,
         path: String): String {
         val clean = guard(path)

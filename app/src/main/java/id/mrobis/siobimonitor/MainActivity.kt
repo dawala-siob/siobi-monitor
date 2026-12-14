@@ -1077,6 +1077,9 @@ class MainActivity : ComponentActivity() {
                                         pendingUpload = uri
                                     }
         var filePath by remember { mutableStateOf("/var/log") }
+        var clipPath by remember { mutableStateOf<String?>(null) }
+        var clipMove by remember { mutableStateOf(false) }
+        var transferring by remember { mutableStateOf(false) }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1946,6 +1949,32 @@ class MainActivity : ComponentActivity() {
                                                     else "Kompres .tar.gz")
                                                 }
                                                 TextButton(onClick = {
+                                                    clipPath = filePath
+                                                        .trimEnd('/') + "/" +
+                                                        parts[1]
+                                                    clipMove = false
+                                                    menuFor = null
+                                                    actionOutput =
+                                                        "Disalin: " +
+                                                            parts[1] +
+                                                            ". Buka folder " +
+                                                            "tujuan lalu " +
+                                                            "Tempel dari +."
+                                                }) { Text("Salin") }
+                                                TextButton(onClick = {
+                                                    clipPath = filePath
+                                                        .trimEnd('/') + "/" +
+                                                        parts[1]
+                                                    clipMove = true
+                                                    menuFor = null
+                                                    actionOutput =
+                                                        "Dipindah: " +
+                                                            parts[1] +
+                                                            ". Buka folder " +
+                                                            "tujuan lalu " +
+                                                            "Tempel dari +."
+                                                }) { Text("Pindah") }
+                                                TextButton(onClick = {
                                                     deleteFor = parts
                                                     menuFor = null
                                                 }) {
@@ -2166,6 +2195,15 @@ class MainActivity : ComponentActivity() {
                                             Text("Batal") }
                                     }
                                 }
+                                if (transferring) {
+                                    LinearProgressIndicator(
+                                        Modifier.fillMaxWidth())
+                                    Text("Mentransfer…",
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant)
+                                }
                                 val shownSorted = if (sortAsc) shown
                                     else shown.reversed()
                                 AnimatedContent(targetState = filePath,
@@ -2299,6 +2337,57 @@ class MainActivity : ComponentActivity() {
                                             }, label = {
                                                 Text("Unggah Berkas") })
                                             Spacer(Modifier.height(6.dp))
+                                            if (clipPath != null) {
+                                                AssistChip(onClick = {
+                                                    fabMenu = false
+                                                    val src = clipPath!!
+                                                    val move = clipMove
+                                                    clipPath = null
+                                                    transferring = true
+                                                    Thread {
+                                                        try {
+                                                            if (move) {
+                                                                SftpClient
+                                                                    .move(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        src,
+                                                                        filePath)
+                                                            } else {
+                                                                SftpClient
+                                                                    .copy(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        src,
+                                                                        filePath)
+                                                            }
+                                                            val lines =
+                                                                SftpClient
+                                                                    .list(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        filePath)
+                                                            mainHandler.post {
+                                                                fileList =
+                                                                    lines
+                                                                transferring =
+                                                                    false
+                                                            }
+                                                        } catch (
+                                                            e: Exception) {
+                                                            mainHandler.post {
+                                                                transferring =
+                                                                    false
+                                                                actionOutput =
+                                                                    "Tempel gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }, label = {
+                                                    Text("Tempel di sini") })
+                                                Spacer(Modifier.height(6.dp))
+                                            }
                                         }
                                         FloatingActionButton(onClick = {
                                             fabMenu = !fabMenu }) {
