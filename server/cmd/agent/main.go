@@ -52,6 +52,7 @@ type Iface struct {
 type Metrics struct {
 	ID           string    `json:"id"`
 	Hostname     string    `json:"hostname"`
+	OS           string    `json:"os"`
 	Ts           int64     `json:"ts"`
 	CpuPercent   float64   `json:"cpuPercent"`
 	Cores        int       `json:"cores"`
@@ -172,9 +173,24 @@ func pollActions(client *http.Client, backend, token, id string,
 	}
 }
 
+var osID = detectOS()
+
+func detectOS() string {
+	raw, err := os.ReadFile("/etc/os-release")
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "ID=") {
+			return strings.Trim(strings.TrimPrefix(line, "ID="), "\"")
+		}
+	}
+	return ""
+}
+
 func collect(id, hostname string, services []string) Metrics {
 	now := time.Now()
-	m := Metrics{ID: id, Hostname: hostname, Ts: now.Unix()}
+	m := Metrics{ID: id, Hostname: hostname, OS: osID, Ts: now.Unix()}
 
 	// CPU % dari delta /proc/stat
 	if raw, err := os.ReadFile("/proc/stat"); err == nil {

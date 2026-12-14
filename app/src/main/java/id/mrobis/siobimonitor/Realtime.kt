@@ -21,7 +21,8 @@ data class LiveExtra(
     val historyRam: List<Double> = emptyList(),
     val security: SecurityInfo? = null,
     val disks: List<Triple<String, Double, Double>> = emptyList(),
-    val ifaces: List<Triple<String, Double, Double>> = emptyList()
+    val ifaces: List<Triple<String, Double, Double>> = emptyList(),
+    val os: String = ""
 )
 
 data class SecurityInfo(
@@ -115,7 +116,8 @@ object RealtimeParser {
                 )
             },
             disks = disks,
-            ifaces = ifaces
+            ifaces = ifaces,
+            os = m.optString("os")
         )
         return metrics to extra
     }

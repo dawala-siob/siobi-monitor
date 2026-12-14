@@ -782,10 +782,34 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier.size(48.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Text(server.name.take(1),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(server.accent))
+                    val osIcon = when (liveExtras[server.id]?.os?.lowercase()) {
+                        "ubuntu" -> R.drawable.ic_os_ubuntu
+                        "debian" -> R.drawable.ic_os_debian
+                        "openwrt" -> R.drawable.ic_os_openwrt
+                        "centos" -> R.drawable.ic_os_centos
+                        "almalinux" -> R.drawable.ic_os_almalinux
+                        "rocky" -> R.drawable.ic_os_rocky
+                        "arch", "archlinux" -> R.drawable.ic_os_arch
+                        "fedora" -> R.drawable.ic_os_fedora
+                        "alpine" -> R.drawable.ic_os_alpine
+                        "postmarketos", "nura" -> R.drawable.ic_os_postmarketos
+                        "windows" -> R.drawable.ic_os_windows
+                        "android" -> R.drawable.ic_os_android
+                        "oracle", "ol" -> R.drawable.ic_os_oracle
+                        "raspbian" -> R.drawable.ic_os_raspbian
+                        "" , null -> null
+                        else -> R.drawable.ic_os_linux
+                    }
+                    if (osIcon != null) {
+                        Icon(painterResource(osIcon), null,
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(28.dp))
+                    } else {
+                        Text(server.name.take(1),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(server.accent))
+                    }
                 }
             }
             Box(
