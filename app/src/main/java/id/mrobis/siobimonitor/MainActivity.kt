@@ -1084,6 +1084,7 @@ class MainActivity : ComponentActivity() {
         var newFile by remember { mutableStateOf(false) }
         var newFileName by remember { mutableStateOf("") }
         var propsFor by remember { mutableStateOf<List<String>?>(null) }
+        var gridMode by remember { mutableStateOf(false) }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1757,6 +1758,15 @@ class MainActivity : ComponentActivity() {
                                         showHidden = !showHidden }) {
                                         Text(if (showHidden) "👁"
                                             else "🙈") }
+                                    IconButton(onClick = {
+                                        openDir(filePath) }) {
+                                        Text("↻", style = MaterialTheme
+                                            .typography.titleLarge) }
+                                    IconButton(onClick = {
+                                        gridMode = !gridMode }) {
+                                        Text(if (gridMode) "☰" else "▦",
+                                            style = MaterialTheme
+                                                .typography.titleLarge) }
                                     FilledIconButton(onClick = {
                                         fabMenu = !fabMenu }) {
                                         Text("+", style = MaterialTheme
@@ -2386,7 +2396,68 @@ class MainActivity : ComponentActivity() {
                                                     -it / 4 })
                                     }, label = "folder") { _ ->
                                 Column {
-                                shown.take(100).forEach { parts ->
+                                if (gridMode) {
+                                    shownSorted.take(100).chunked(3)
+                                        .forEach { rowItems ->
+                                            Row(Modifier.fillMaxWidth(),
+                                                horizontalArrangement =
+                                                    Arrangement.spacedBy(
+                                                        8.dp)) {
+                                                rowItems.forEach { parts ->
+                                                    val isDir =
+                                                        parts[0] == "d"
+                                                    Surface(onClick = {
+                                                        val next = filePath
+                                                            .trimEnd('/') +
+                                                            "/" + parts[1]
+                                                        if (isDir) {
+                                                            openDir(next)
+                                                        } else {
+                                                            openFile(next)
+                                                        }
+                                                    }, shape =
+                                                        RoundedCornerShape(
+                                                            16.dp),
+                                                        color = MaterialTheme
+                                                            .colorScheme
+                                                            .surfaceVariant,
+                                                        modifier = Modifier
+                                                            .weight(1f)) {
+                                                        Column(Modifier
+                                                            .padding(12.dp),
+                                                            horizontalAlignment =
+                                                                Alignment
+                                                                    .CenterHorizontally) {
+                                                            Icon(
+                                                                painterResource(
+                                                                    if (isDir)
+                                                                        R.drawable.ic_folder
+                                                                    else
+                                                                        R.drawable.ic_file),
+                                                                null,
+                                                                tint = Color
+                                                                    .Unspecified,
+                                                                modifier =
+                                                                    Modifier
+                                                                        .size(40.dp))
+                                                            Text(parts[1],
+                                                                maxLines = 2,
+                                                                style =
+                                                                    MaterialTheme
+                                                                        .typography
+                                                                        .bodySmall)
+                                                        }
+                                                    }
+                                                }
+                                                repeat(3 - rowItems.size) {
+                                                    Spacer(Modifier
+                                                        .weight(1f))
+                                                }
+                                            }
+                                            Spacer(Modifier.height(8.dp))
+                                        }
+                                } else {
+                                shownSorted.take(100).forEach { parts ->
                                     val isDir = parts[0] == "d"
                                     val size = parts.getOrNull(2)
                                         ?.toLongOrNull() ?: 0
@@ -2485,6 +2556,7 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme
                                             .outlineVariant.copy(
                                                 alpha = 0.5f))
+                                }
                                 }
                                 }
                                 }
