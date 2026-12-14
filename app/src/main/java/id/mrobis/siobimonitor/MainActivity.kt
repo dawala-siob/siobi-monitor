@@ -1057,6 +1057,56 @@ class MainActivity : ComponentActivity() {
     private fun DetailScreen(server: ServerConfig, m: Metrics?) {
         var actionOutput by remember { mutableStateOf<String?>(null) }
         var confirmRestart by remember { mutableStateOf<String?>(null) }
+        var filePath by remember { mutableStateOf("/") }
+        var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
+        fun runRelay(kind: String, target: String,
+            onResult: (String) -> Unit = { actionOutput = it }) {
+            actionOutput = "Menjalankan…"
+            Thread {
+                try {
+                    val token = realtimeToken() ?: throw Exception("belum pairing")
+                    val agentId = server.name.lowercase()
+                        .replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    fun conn(path: String, method: String) =
+                        (java.net.URL("$backendUrl$path" + (if ("?" in path) "&" else "?") + "token=$token")
+                            .openConnection() as java.net.HttpURLConnection)
+                            .apply {
+                                requestMethod = method
+                                connectTimeout = 8000
+                                readTimeout = 8000
+                            }
+                    val post = conn("/api/action", "POST").apply {
+                        doOutput = true
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    post.outputStream.write(org.json.JSONObject()
+                        .put("Server", agentId).put("Kind", kind)
+                        .put("Service", target).toString().toByteArray())
+                    val created = org.json.JSONObject(
+                        post.inputStream.bufferedReader().readText())
+                    val id = created.optString("ID").ifBlank {
+                        created.optString("id") }
+                    var result = "Agent belum menjawab. Coba lagi."
+                    repeat(20) {
+                        Thread.sleep(700)
+                        val got = org.json.JSONObject(
+                            conn("/api/action?id=$id&x=1".replace("?x=1", ""),
+                                "GET").inputStream.bufferedReader()
+                                .readText())
+                        if (got.optBoolean("Done") || got.optBoolean("done")) {
+                            result = got.optString("Result")
+                                .ifBlank { got.optString("result") }
+                            return@repeat
+                        }
+                    }
+                    mainHandler.post { onResult(result) }
+                } catch (e: Exception) {
+                    mainHandler.post {
+                        onResult("Gagal: ${e.message}")
+                    }
+                }
+            }.start()
+        }
         fun runAction(kind: String, service: String) {
             actionOutput = "Menjalankan…"
             Thread {
@@ -1251,6 +1301,73 @@ class MainActivity : ComponentActivity() {
                                                         .Monospace),
                                             color = MaterialTheme.colorScheme
                                                 .onSurfaceVariant)
+                                    }
+                                }
+                                Spacer(Modifier.height(16.dp))
+                                Text("Terminal aman",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("Perintah preset hanya-baca, tanpa shell bebas.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant)
+                                Row(horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.horizontalScroll(
+                                        androidx.compose.foundation
+                                            .rememberScrollState())) {
+                                    listOf("df" to "Disk", "free" to "RAM",
+                                        "uptime" to "Uptime", "ps" to "Proses",
+                                        "ss" to "Port", "docker" to "Docker",
+                                        "errors" to "Error log",
+                                        "who" to "Login").forEach { (cmd, label) ->
+                                        AssistChip(onClick = {
+                                            runRelay("cmd", cmd)
+                                        }, label = { Text(label) })
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Text("File browser (hanya-baca)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                Row(verticalAlignment =
+                                    Alignment.CenterVertically) {
+                                    OutlinedTextField(filePath,
+                                        { filePath = it },
+                                        label = { Text("Path") },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true)
+                                    Spacer(Modifier.width(8.dp))
+                                    Button(onClick = {
+                                        runRelay("files", filePath) { out ->
+                                            fileList = out.lines().drop(1)
+                                            actionOutput = null
+                                        }
+                                    }) { Text("Buka") }
+                                }
+                                fileList.take(50).forEach { line ->
+                                    val parts = line.split("\t")
+                                    if (parts.size >= 2) {
+                                        TextButton(onClick = {
+                                            val next = filePath.trimEnd('/') +
+                                                "/" + parts[1]
+                                            if (parts[0] == "d") {
+                                                filePath = next
+                                                runRelay("files", next) { out ->
+                                                    fileList =
+                                                        out.lines().drop(1)
+                                                    actionOutput = null
+                                                }
+                                            } else {
+                                                runRelay("readfile", next)
+                                            }
+                                        }) {
+                                            Text((if (parts[0] == "d")
+                                                "📁 " else "📄 ") + parts[1] +
+                                                if (parts.size > 2 &&
+                                                    parts[0] == "f")
+                                                    " · ${parts[2]} B" else "")
+                                        }
                                     }
                                 }
                                 if (live.disks.isNotEmpty()) {
@@ -2443,7 +2560,7 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 fun get(path: String) = org.json.JSONObject(
-                    (java.net.URL("$backendUrl$path?token=$token")
+                    (java.net.URL("$backendUrl$path" + (if ("?" in path) "&" else "?") + "token=$token")
                         .openConnection() as java.net.HttpURLConnection)
                         .apply { connectTimeout = 8000 }
                         .inputStream.bufferedReader().readText())

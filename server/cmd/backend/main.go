@@ -1189,8 +1189,9 @@ func handleActionCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Server, Kind, Service string }
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).
 		Decode(&req); err != nil ||
-		(req.Kind != "log" && req.Kind != "restart") ||
-		!regexp.MustCompile(`^[A-Za-z0-9@._-]+$`).MatchString(req.Service) ||
+		(!map[string]bool{"log":true,"restart":true,"files":true,"readfile":true,"cmd":true}[req.Kind]) ||
+		!regexp.MustCompile(`^[A-Za-z0-9@._/ -]+$`).MatchString(req.Service) ||
+		strings.Contains(req.Service, "..") ||
 		!regexp.MustCompile(`^[A-Za-z0-9_-]+$`).MatchString(req.Server) {
 		http.Error(w, "aksi tidak valid", http.StatusBadRequest)
 		return
@@ -1227,14 +1228,14 @@ func handleActionPoll(w http.ResponseWriter, r *http.Request) {
 }
 
 func handleActionResult(w http.ResponseWriter, r *http.Request) {
-	if !agentAuthorized(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	var req struct{ ID, Result, Server string }
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 65536))
+	if json.Unmarshal(body, &req) != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	var req struct{ ID, Result string }
-	if err := json.NewDecoder(io.LimitReader(r.Body, 65536)).
-		Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !agentAuthorizedFor(r, req.Server) && !agentAuthorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	relayMu.Lock()

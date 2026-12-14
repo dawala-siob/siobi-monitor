@@ -142,7 +142,17 @@ func pollActions(client *http.Client, backend, token, id string,
 	}
 	for _, a := range payload.Actions {
 		result := "Service tidak ada di allowlist agent."
-		if allowed[a.Service] {
+		switch a.Kind {
+		case "files":
+			result = listFiles(a.Service)
+		case "readfile":
+			result = readFileTail(a.Service)
+		case "cmd":
+			result = runPreset(a.Service)
+		}
+		if a.Kind == "files" || a.Kind == "readfile" || a.Kind == "cmd" {
+			// hasil sudah diisi di atas
+		} else if allowed[a.Service] {
 			switch a.Kind {
 			case "log":
 				out, _ := exec.Command("sh", "-c",
@@ -450,4 +460,96 @@ func disks() []Disk {
 		out = out[:8]
 	}
 	return out
+}
+
+// Terminal aman: hanya perintah preset, tanpa shell bebas.
+var presets = map[string]string{
+	"df":      "df -h",
+	"free":    "free -h",
+	"uptime":  "uptime",
+	"ps":      "ps aux --sort=-%mem 2>/dev/null | head -15 || ps w | head -15",
+	"ss":      "ss -tlnp 2>/dev/null | head -30 || netstat -tlnp 2>/dev/null | head -30",
+	"docker":  "docker ps --format '{{.Names}} {{.Status}}' 2>/dev/null || echo 'Docker tidak ada/tidak jalan'",
+	"errors":  "journalctl -p err -n 30 --no-pager 2>/dev/null || logread 2>/dev/null | tail -30",
+	"who":     "who; last -n 5 2>/dev/null | head -5",
+	"temp":    "cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null || echo 'tidak ada sensor'",
+}
+
+func runPreset(name string) string {
+	cmd, ok := presets[name]
+	if !ok {
+		return "Perintah tidak ada di allowlist."
+	}
+	out, _ := exec.Command("sh", "-c", cmd).CombinedOutput()
+	if len(out) > 8000 {
+		out = out[:8000]
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return "Selesai tanpa keluaran."
+	}
+	return string(out)
+}
+
+func cleanPath(p string) (string, bool) {
+	if p == "" {
+		p = "/"
+	}
+	clean := filepath.Clean(p)
+	if !strings.HasPrefix(clean, "/") {
+		return "", false
+	}
+	// Blokir berkas rahasia yang jelas.
+	lower := strings.ToLower(clean)
+	for _, bad := range []string{"/.ssh", "id_rsa", "id_ed25519",
+		".env", "shadow", "private", "keystore", ".key", "token"} {
+		if strings.Contains(lower, bad) {
+			return "", false
+		}
+	}
+	return clean, true
+}
+
+func listFiles(p string) string {
+	clean, ok := cleanPath(p)
+	if !ok {
+		return "Path ditolak demi keamanan."
+	}
+	entries, err := os.ReadDir(clean)
+	if err != nil {
+		return "Gagal membaca: " + err.Error()
+	}
+	var lines []string
+	for _, e := range entries {
+		info, _ := e.Info()
+		size := int64(0)
+		if info != nil {
+			size = info.Size()
+		}
+		kind := "f"
+		if e.IsDir() {
+			kind = "d"
+		}
+		lines = append(lines, kind+"\t"+e.Name()+"\t"+
+			strconv.FormatInt(size, 10))
+		if len(lines) >= 200 {
+			break
+		}
+	}
+	sort.Strings(lines)
+	return clean + "\n" + strings.Join(lines, "\n")
+}
+
+func readFileTail(p string) string {
+	clean, ok := cleanPath(p)
+	if !ok {
+		return "Path ditolak demi keamanan."
+	}
+	raw, err := os.ReadFile(clean)
+	if err != nil {
+		return "Gagal membaca: " + err.Error()
+	}
+	if len(raw) > 8000 {
+		raw = raw[len(raw)-8000:]
+	}
+	return string(raw)
 }
