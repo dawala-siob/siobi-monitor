@@ -189,6 +189,7 @@ class MainActivity : ComponentActivity() {
     private var realtimePaired by mutableStateOf(false)
     private var pairingCode by mutableStateOf<String?>(null)
     private var reportData by mutableStateOf<List<ReportEntry>>(emptyList())
+    private var backupInfo by mutableStateOf("")
     private var webChecks by mutableStateOf<List<WebCheck>>(emptyList())
     private var realtimeClient: RealtimeClient? = null
 
@@ -2454,7 +2455,15 @@ class MainActivity : ComponentActivity() {
                         maxRam = r.optDouble("maxRam")
                     )
                 }.sortedBy { it.name.lowercase() }
-                mainHandler.post { reportData = entries }
+                val backup = root.optJSONObject("backup")
+                val backupText = if (backup != null &&
+                    backup.optLong("lastAt") > 0) {
+                    val jam = SimpleDateFormat("dd MMM HH:mm", Locale("id"))
+                        .format(Date(backup.optLong("lastAt") * 1000))
+                    "Backup backend terakhir $jam · " +
+                        "${backup.optInt("count")} arsip tersimpan"
+                } else ""
+                mainHandler.post { reportData = entries; backupInfo = backupText }
             } catch (e: Exception) {
                 // Laporan gagal diambil; halaman menampilkan keadaan terakhir.
             }
@@ -2495,6 +2504,12 @@ class MainActivity : ComponentActivity() {
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onPrimaryContainer)
+                            if (backupInfo.isNotEmpty()) {
+                                Text(backupInfo,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = scheme.onPrimaryContainer
+                                        .copy(alpha = 0.85f))
+                            }
                             Text("${reportData.count { it.online }} dari " +
                                 "${reportData.size} server LIVE sekarang",
                                 style = MaterialTheme.typography.bodyMedium,

@@ -4,7 +4,9 @@
 package main
 
 import (
+	"archive/tar"
 	"bufio"
+	"compress/gzip"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/subtle"
@@ -87,6 +89,7 @@ func main() {
 	go checkLoop()
 	loadDeadmen()
 	go deadmanLoop()
+	go backupLoop()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/push", handlePush)
@@ -691,7 +694,7 @@ func handleReport(w http.ResponseWriter, r *http.Request) {
 	}
 	h.mu.Unlock()
 	json.NewEncoder(w).Encode(map[string]any{
-		"generatedAt": now, "servers": reports})
+		"generatedAt": now, "servers": reports, "backup": backupState})
 }
 
 // --- Cek website ala Uptime Kuma: backend mengetuk URL berkala ---
@@ -1384,4 +1387,69 @@ func dailySummaries(id string) []daySummary {
 		out = out[len(out)-30:]
 	}
 	return out
+}
+
+// --- Backup Center: arsip harian data backend, retensi 14 ---
+
+var backupState struct {
+	LastAt int64 `json:"lastAt"`
+	Count  int   `json:"count"`
+	Bytes  int64 `json:"bytes"`
+}
+
+func backupLoop() {
+	for {
+		runBackup()
+		time.Sleep(6 * time.Hour)
+	}
+}
+
+func runBackup() {
+	dir := filepath.Join(dataDir, "backups")
+	os.MkdirAll(dir, 0700)
+	today := time.Now().In(time.FixedZone("WIB", 7*3600)).
+		Format("20060102")
+	target := filepath.Join(dir, "siobi-backend-"+today+".tar.gz")
+	if _, err := os.Stat(target); err != nil {
+		f, err := os.CreateTemp(dir, ".tmp-*.tar.gz")
+		if err == nil {
+			gz := gzip.NewWriter(f)
+			tw := tar.NewWriter(gz)
+			entries, _ := os.ReadDir(dataDir)
+			for _, e := range entries {
+				if e.IsDir() || strings.HasPrefix(e.Name(), "history-backup") ||
+					strings.HasPrefix(e.Name(), "approve-") {
+					continue
+				}
+				raw, err := os.ReadFile(filepath.Join(dataDir, e.Name()))
+				if err != nil {
+					continue
+				}
+				tw.WriteHeader(&tar.Header{Name: e.Name(),
+					Mode: 0600, Size: int64(len(raw))})
+				tw.Write(raw)
+			}
+			tw.Close()
+			gz.Close()
+			f.Close()
+			os.Chmod(f.Name(), 0600)
+			os.Rename(f.Name(), target)
+			appendAudit(auditEntry{Kind: "backup",
+				Action: "Backup harian dibuat", Success: true})
+		}
+	}
+	// Retensi 14 arsip terakhir.
+	files, _ := filepath.Glob(filepath.Join(dir, "siobi-backend-*.tar.gz"))
+	sort.Strings(files)
+	for len(files) > 14 {
+		os.Remove(files[0])
+		files = files[1:]
+	}
+	backupState.Count = len(files)
+	if len(files) > 0 {
+		if info, err := os.Stat(files[len(files)-1]); err == nil {
+			backupState.LastAt = info.ModTime().Unix()
+			backupState.Bytes = info.Size()
+		}
+	}
 }
