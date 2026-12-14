@@ -529,8 +529,14 @@ func listFiles(p string) string {
 		if e.IsDir() {
 			kind = "d"
 		}
+		mtime, perm := int64(0), ""
+		if info != nil {
+			mtime = info.ModTime().Unix()
+			perm = info.Mode().Perm().String()
+		}
 		lines = append(lines, kind+"\t"+e.Name()+"\t"+
-			strconv.FormatInt(size, 10))
+			strconv.FormatInt(size, 10)+"\t"+
+			strconv.FormatInt(mtime, 10)+"\t"+perm)
 		if len(lines) >= 200 {
 			break
 		}
