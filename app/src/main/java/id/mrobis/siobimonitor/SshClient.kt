@@ -267,3 +267,150 @@ private class TofuHostKeyRepository(
         Array<com.jcraft.jsch.HostKey> = emptyArray()
     override fun getKnownHostsRepositoryID(): String = "siobi-tofu"
 }
+
+/**
+ * SFTP langsung HP -> server, hanya lewat alamat privat/Tailscale.
+ * Alamat publik ditolak mentah-mentah: tidak ada yang dibuka ke internet.
+ * Hanya-baca dari sisi aplikasi; folder sistem sensitif dan berkas rahasia
+ * diblokir sebelum permintaan dikirim.
+ */
+object SftpClient {
+    private var cachedSession: com.jcraft.jsch.Session? = null
+    private var cachedKey: String = ""
+
+    private fun isPrivateHost(host: String): Boolean {
+        val parts = host.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4) return false
+        val (a, b) = parts[0] to parts[1]
+        return a == 10 || a == 127 ||
+            (a == 172 && b in 16..31) ||
+            (a == 192 && b == 168) ||
+            (a == 100 && b in 64..127) // CGNAT Tailscale
+    }
+
+    private val allowedRoots = listOf("/var/log", "/opt", "/srv",
+        "/home", "/etc", "/var/lib", "/usr/local", "/tmp")
+    private val blocked = listOf("/proc", "/dev", "/sys", "/run",
+        "/root", "/boot", "/.ssh", ".env", "shadow", "id_rsa",
+        "id_ed25519", "private", "keystore", ".key", "token",
+        "credentials", "passwd")
+
+    fun guard(path: String): String? {
+        val clean = java.io.File(path).canonicalPath
+        if (blocked.any { clean == it || clean.startsWith("$it/") ||
+                clean.lowercase().contains(it) }) return null
+        if (allowedRoots.none { clean == it ||
+                clean.startsWith("$it/") }) return null
+        return clean
+    }
+
+    @Synchronized
+    private fun session(context: Context,
+        server: ServerConfig): com.jcraft.jsch.Session {
+        require(isPrivateHost(server.host)) {
+            "SFTP hanya untuk alamat Tailscale/privat, bukan publik." }
+        val key = "${server.user}@${server.host}"
+        cachedSession?.let {
+            if (cachedKey == key && it.isConnected) return it
+            runCatching { it.disconnect() }
+        }
+        val jsch = JSch()
+        KeyManager.identities(context).forEachIndexed { i, (priv, pub) ->
+            jsch.addIdentity("siobi-sftp-$i", priv, pub, null)
+        }
+        jsch.hostKeyRepository = TofuHostKeyRepository(context)
+        val s = jsch.getSession(server.user, server.host, 22)
+        s.setConfig("StrictHostKeyChecking", "yes")
+        s.setConfig("PreferredAuthentications", "publickey")
+        s.setConfig("server_host_key",
+            "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256," +
+                "ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,ssh-rsa")
+        s.setConfig("PubkeyAcceptedAlgorithms",
+            "rsa-sha2-256,rsa-sha2-512,ecdsa-sha2-nistp256,ssh-rsa")
+        s.connect(8000)
+        cachedSession = s
+        cachedKey = key
+        return s
+    }
+
+    /** Daftar isi folder: baris "d/f\tnama\tukuran\tmtime". */
+    fun list(context: Context, server: ServerConfig,
+        path: String): List<String> {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val channel = session(context, server)
+            .openChannel("sftp") as com.jcraft.jsch.ChannelSftp
+        channel.connect(8000)
+        try {
+            @Suppress("UNCHECKED_CAST")
+            val entries = channel.ls(clean) as
+                java.util.Vector<com.jcraft.jsch.ChannelSftp.LsEntry>
+            return entries.filter {
+                it.filename != "." && it.filename != ".."
+            }.map { e ->
+                val kind = if (e.attrs.isDir) "d" else "f"
+                "$kind\t${e.filename}\t${e.attrs.size}\t${e.attrs.mTime}"
+            }
+        } finally {
+            channel.disconnect()
+        }
+    }
+
+    fun readFull(context: Context, server: ServerConfig,
+        path: String): ByteArray {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val channel = session(context, server)
+            .openChannel("sftp") as com.jcraft.jsch.ChannelSftp
+        channel.connect(8000)
+        try {
+            val size = channel.stat(clean).size
+            require(size <= 5_000_000) {
+                "Berkas lebih dari 5 MB, tidak dibuka di aplikasi." }
+            val input = channel.get(clean)
+            try {
+                return input.readBytes()
+            } finally {
+                input.close()
+            }
+        } finally {
+            channel.disconnect()
+        }
+    }
+
+    fun write(context: Context, server: ServerConfig,
+        path: String, bytes: ByteArray) {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val channel = session(context, server)
+            .openChannel("sftp") as com.jcraft.jsch.ChannelSftp
+        channel.connect(8000)
+        try {
+            channel.put(java.io.ByteArrayInputStream(bytes), clean)
+        } finally {
+            channel.disconnect()
+        }
+    }
+
+    fun readTail(context: Context, server: ServerConfig,
+        path: String): String {
+        val clean = guard(path)
+            ?: throw Exception("Path ditolak demi keamanan.")
+        val channel = session(context, server)
+            .openChannel("sftp") as com.jcraft.jsch.ChannelSftp
+        channel.connect(8000)
+        try {
+            val size = channel.stat(clean).size
+            val skip = maxOf(0L, size - 8000)
+            val input = channel.get(clean, null, null,
+                com.jcraft.jsch.ChannelSftp.RESUME, skip)
+            try {
+                return input.readBytes().toString(Charsets.UTF_8)
+            } finally {
+                input.close()
+            }
+        } finally {
+            channel.disconnect()
+        }
+    }
+}

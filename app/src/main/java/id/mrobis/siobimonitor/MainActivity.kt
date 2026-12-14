@@ -1399,10 +1399,183 @@ class MainActivity : ComponentActivity() {
                                     mutableStateOf("") }
                                 fun openDir(path: String) {
                                     filePath = path
-                                    runRelay("files", path) { out ->
-                                        fileList = out.lines().drop(1)
-                                        actionOutput = null
-                                    }
+                                    actionOutput = "Memuat…"
+                                    Thread {
+                                        try {
+                                            val lines = SftpClient.list(
+                                                this@MainActivity, server,
+                                                path)
+                                            mainHandler.post {
+                                                fileList = lines
+                                                actionOutput = null
+                                            }
+                                        } catch (e: Exception) {
+                                            // Cadangan relay agent bila
+                                            // SFTP tidak tersedia.
+                                            mainHandler.post {
+                                                runRelay("files", path) {
+                                                    out ->
+                                                    fileList = out.lines()
+                                                        .drop(1)
+                                                    actionOutput = null
+                                                }
+                                            }
+                                        }
+                                    }.start()
+                                }
+                                var editPath by remember {
+                                    mutableStateOf<String?>(null) }
+                                var editText by remember {
+                                    mutableStateOf("") }
+                                var editBusy by remember {
+                                    mutableStateOf(false) }
+                                fun openFile(path: String) {
+                                    actionOutput = "Memuat…"
+                                    Thread {
+                                        try {
+                                            val bytes = SftpClient
+                                                .readFull(this@MainActivity,
+                                                    server, path)
+                                            mainHandler.post {
+                                                editPath = path
+                                                editText = bytes.toString(
+                                                    Charsets.UTF_8)
+                                                actionOutput = null
+                                            }
+                                        } catch (e: Exception) {
+                                            mainHandler.post {
+                                                actionOutput =
+                                                    "Gagal membuka: " +
+                                                        e.message
+                                            }
+                                        }
+                                    }.start()
+                                }
+                                editPath?.let { path ->
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            if (!editBusy) editPath = null },
+                                        title = {
+                                            Text(path
+                                                .substringAfterLast('/')) },
+                                        text = {
+                                            Column {
+                                                Text(path,
+                                                    style = MaterialTheme
+                                                        .typography
+                                                        .bodySmall,
+                                                    color = MaterialTheme
+                                                        .colorScheme
+                                                        .onSurfaceVariant)
+                                                Spacer(Modifier.height(8.dp))
+                                                OutlinedTextField(editText,
+                                                    { editText = it },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(320.dp),
+                                                    textStyle = MaterialTheme
+                                                        .typography.bodySmall
+                                                        .copy(fontFamily =
+                                                            FontFamily
+                                                                .Monospace))
+                                            }
+                                        },
+                                        confirmButton = {
+                                            Row {
+                                                TextButton(enabled = !editBusy,
+                                                    onClick = {
+                                                    editBusy = true
+                                                    Thread {
+                                                        try {
+                                                            val bytes =
+                                                                SftpClient
+                                                                    .readFull(
+                                                                        this@MainActivity,
+                                                                        server,
+                                                                        path)
+                                                            val values =
+                                                                android
+                                                                    .content
+                                                                    .ContentValues()
+                                                                    .apply {
+                                                                        put(
+                                                                            android.provider.MediaStore.Downloads.DISPLAY_NAME,
+                                                                            path.substringAfterLast('/'))
+                                                                        put(
+                                                                            android.provider.MediaStore.Downloads.MIME_TYPE,
+                                                                            "application/octet-stream")
+                                                                    }
+                                                            val uri =
+                                                                contentResolver
+                                                                    .insert(
+                                                                        android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                                                                        values)
+                                                            uri?.let {
+                                                                contentResolver
+                                                                    .openOutputStream(it)
+                                                                    ?.use { out ->
+                                                                        out.write(bytes)
+                                                                    }
+                                                            }
+                                                            mainHandler.post {
+                                                                editBusy =
+                                                                    false
+                                                                actionOutput =
+                                                                    "Terunduh ke folder Download HP."
+                                                            }
+                                                        } catch (e: Exception) {
+                                                            mainHandler.post {
+                                                                editBusy =
+                                                                    false
+                                                                actionOutput =
+                                                                    "Unduh gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }) { Text("Unduh") }
+                                                Button(enabled = !editBusy,
+                                                    onClick = {
+                                                    editBusy = true
+                                                    Thread {
+                                                        try {
+                                                            SftpClient.write(
+                                                                this@MainActivity,
+                                                                server, path,
+                                                                editText
+                                                                    .toByteArray(
+                                                                        Charsets
+                                                                            .UTF_8))
+                                                            sendAudit(
+                                                                server.name,
+                                                                "edit",
+                                                                path, true)
+                                                            mainHandler.post {
+                                                                editBusy =
+                                                                    false
+                                                                editPath = null
+                                                                actionOutput =
+                                                                    "Tersimpan ke server."
+                                                            }
+                                                        } catch (e: Exception) {
+                                                            mainHandler.post {
+                                                                editBusy =
+                                                                    false
+                                                                actionOutput =
+                                                                    "Simpan gagal: " +
+                                                                        e.message
+                                                            }
+                                                        }
+                                                    }.start()
+                                                }) { Text("Simpan") }
+                                            }
+                                        },
+                                        dismissButton = {
+                                            TextButton(enabled = !editBusy,
+                                                onClick = {
+                                                    editPath = null }) {
+                                                Text("Tutup") }
+                                        })
                                 }
                                 Row(verticalAlignment =
                                     Alignment.CenterVertically) {
@@ -1505,7 +1678,7 @@ class MainActivity : ComponentActivity() {
                                         val next = filePath.trimEnd('/') +
                                             "/" + parts[1]
                                         if (isDir) openDir(next)
-                                        else runRelay("readfile", next)
+                                        else openFile(next)
                                     }, color = Color.Transparent,
                                         modifier = Modifier.fillMaxWidth()) {
                                         Row(Modifier.padding(
