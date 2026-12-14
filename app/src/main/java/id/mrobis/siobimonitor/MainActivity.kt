@@ -1060,7 +1060,7 @@ class MainActivity : ComponentActivity() {
     // -----------------------------------------------------------------------
 
     @Composable
-    @androidx.compose.foundation.ExperimentalFoundationApi
+    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     private fun DetailScreen(server: ServerConfig, m: Metrics?) {
         var actionOutput by remember { mutableStateOf<String?>(null) }
         var detailTab by remember { mutableStateOf(0) }
