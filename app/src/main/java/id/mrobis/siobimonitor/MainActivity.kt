@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -1384,7 +1385,7 @@ class MainActivity : ComponentActivity() {
                                         "who" to "Login").forEach { (cmd, label) ->
                                         AssistChip(onClick = {
                                             runRelay("cmd", cmd)
-                                        }, label = { Text(label) })
+                                        }, label = { Text(label, color = Color(0xFFE6EDF3)) })
                                     }
                                 }
                                 actionOutput?.let { output ->
@@ -1496,11 +1497,20 @@ class MainActivity : ComponentActivity() {
                                                                 .replace(
                                                                     "\r", "")
                                                             mainHandler.post {
-                                                                termOut = (
+                                                                termOut = if (
+                                                                    text.contains(
+                                                                        "[2J") ||
+                                                                    text.contains(
+                                                                        "[3J")) {
+                                                                    text.substringAfterLast(
+                                                                        "[3J")
+                                                                        .substringAfterLast(
+                                                                            "[2J")
+                                                                } else {
                                                                     termOut +
-                                                                        text)
-                                                                    .takeLast(
-                                                                        30000)
+                                                                        text
+                                                                }.takeLast(
+                                                                    30000)
                                                             }
                                                         }
                                                     } catch (
@@ -1536,6 +1546,7 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier
                                             .fillMaxSize()) {
                                     Column(Modifier.fillMaxSize()
+                                        .imePadding()
                                         .padding(12.dp)) {
                                     Row(verticalAlignment =
                                         Alignment.CenterVertically) {
@@ -1614,7 +1625,9 @@ class MainActivity : ComponentActivity() {
                                             },
                                             style = MaterialTheme
                                                 .typography.bodySmall
-                                                .copy(fontFamily =
+                                                .copy(fontSize = 11.sp,
+                                                    lineHeight = 14.sp,
+                                                    fontFamily =
                                                     androidx.compose.ui
                                                         .text.font
                                                         .FontFamily
@@ -1633,10 +1646,17 @@ class MainActivity : ComponentActivity() {
                                         OutlinedTextField(termSearch,
                                             { termSearch = it },
                                             placeholder = {
-                                                Text("Cari di terminal") },
+                                                Text("Cari di terminal",
+                                                    color = Color(
+                                                        0xFF8B949E)) },
                                             singleLine = true,
+                                            textStyle = androidx.compose
+                                                .ui.text.TextStyle(
+                                                    color = Color(
+                                                        0xFFE6EDF3)),
                                             modifier = Modifier
-                                                .weight(1f))
+                                                .weight(1f)
+                                                .height(48.dp))
                                     }
                                     Row(horizontalArrangement =
                                         Arrangement.spacedBy(6.dp),
@@ -1652,7 +1672,7 @@ class MainActivity : ComponentActivity() {
                                                             cmd + "\n")
                                                     }
                                                 }.start()
-                                            }, label = { Text(cmd) })
+                                            }, label = { Text(cmd, color = Color(0xFFE6EDF3)) })
                                         }
                                         AssistChip(onClick = {
                                             val last = termHistory
@@ -1670,7 +1690,7 @@ class MainActivity : ComponentActivity() {
                                                     .apply()
                                             }
                                         }, label = {
-                                            Text("+ Simpan perintah") })
+                                            Text("+ Simpan perintah", color = Color(0xFFE6EDF3)) })
                                     }
                                     Text("Ketuk terminal lalu ketik " +
                                         "langsung. Enter menjalankan.",
@@ -1698,7 +1718,7 @@ class MainActivity : ComponentActivity() {
                                                                 seq)
                                                         }
                                                     }.start()
-                                                }, label = { Text(label) })
+                                                }, label = { Text(label, color = Color(0xFFE6EDF3)) })
                                             }
                                         AssistChip(onClick = {
                                             termShell?.close()
