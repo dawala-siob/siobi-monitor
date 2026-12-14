@@ -49,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -1756,6 +1757,78 @@ class MainActivity : ComponentActivity() {
                                         showHidden = !showHidden }) {
                                         Text(if (showHidden) "👁"
                                             else "🙈") }
+                                    FilledIconButton(onClick = {
+                                        fabMenu = !fabMenu }) {
+                                        Text("+", style = MaterialTheme
+                                            .typography.titleLarge)
+                                    }
+                                }
+                                if (fabMenu) {
+                                    Row(horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier
+                                            .horizontalScroll(
+                                                androidx.compose.foundation
+                                                    .rememberScrollState())) {
+                                        AssistChip(onClick = {
+                                            fabMenu = false
+                                            uploadLauncher.launch(
+                                                arrayOf("*/*")) },
+                                            label = {
+                                                Text("Unggah Berkas") })
+                                        AssistChip(onClick = {
+                                            fabMenu = false
+                                            newFolder = true },
+                                            label = { Text("Buat Folder") })
+                                        AssistChip(onClick = {
+                                            fabMenu = false
+                                            newFile = true },
+                                            label = {
+                                                Text("Buat Berkas Baru") })
+                                        if (clipPath != null) {
+                                            AssistChip(onClick = {
+                                                fabMenu = false
+                                                val src = clipPath!!
+                                                val move = clipMove
+                                                clipPath = null
+                                                transferring = true
+                                                Thread {
+                                                    try {
+                                                        if (move) {
+                                                            SftpClient.move(
+                                                                this@MainActivity,
+                                                                server, src,
+                                                                filePath)
+                                                        } else {
+                                                            SftpClient.copy(
+                                                                this@MainActivity,
+                                                                server, src,
+                                                                filePath)
+                                                        }
+                                                        val lines =
+                                                            SftpClient.list(
+                                                                this@MainActivity,
+                                                                server,
+                                                                filePath)
+                                                        mainHandler.post {
+                                                            fileList = lines
+                                                            transferring =
+                                                                false
+                                                        }
+                                                    } catch (e: Exception) {
+                                                        mainHandler.post {
+                                                            transferring =
+                                                                false
+                                                            actionOutput =
+                                                                "Tempel gagal: " +
+                                                                    e.message
+                                                        }
+                                                    }
+                                                }.start()
+                                            }, label = {
+                                                Text("Tempel di sini") })
+                                        }
+                                    }
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 OutlinedTextField(fileSearch,
@@ -2415,90 +2488,6 @@ class MainActivity : ComponentActivity() {
                                 }
                                 }
                                 }
-                                }
-                                if (detailTab == 2) Row(Modifier.fillMaxWidth(),
-                                    horizontalArrangement =
-                                        Arrangement.End) {
-                                    Column(horizontalAlignment =
-                                        Alignment.End) {
-                                        if (fabMenu) {
-                                            AssistChip(onClick = {
-                                                fabMenu = false
-                                                newFolder = true },
-                                                label = {
-                                                    Text("Buat Folder") })
-                                            Spacer(Modifier.height(6.dp))
-                                            AssistChip(onClick = {
-                                                fabMenu = false
-                                                uploadLauncher.launch(
-                                                    arrayOf("*/*"))
-                                            }, label = {
-                                                Text("Unggah Berkas") })
-                                            Spacer(Modifier.height(6.dp))
-                                            AssistChip(onClick = {
-                                                fabMenu = false
-                                                newFile = true },
-                                                label = {
-                                                    Text("Buat Berkas Baru") })
-                                            Spacer(Modifier.height(6.dp))
-                                            if (clipPath != null) {
-                                                AssistChip(onClick = {
-                                                    fabMenu = false
-                                                    val src = clipPath!!
-                                                    val move = clipMove
-                                                    clipPath = null
-                                                    transferring = true
-                                                    Thread {
-                                                        try {
-                                                            if (move) {
-                                                                SftpClient
-                                                                    .move(
-                                                                        this@MainActivity,
-                                                                        server,
-                                                                        src,
-                                                                        filePath)
-                                                            } else {
-                                                                SftpClient
-                                                                    .copy(
-                                                                        this@MainActivity,
-                                                                        server,
-                                                                        src,
-                                                                        filePath)
-                                                            }
-                                                            val lines =
-                                                                SftpClient
-                                                                    .list(
-                                                                        this@MainActivity,
-                                                                        server,
-                                                                        filePath)
-                                                            mainHandler.post {
-                                                                fileList =
-                                                                    lines
-                                                                transferring =
-                                                                    false
-                                                            }
-                                                        } catch (
-                                                            e: Exception) {
-                                                            mainHandler.post {
-                                                                transferring =
-                                                                    false
-                                                                actionOutput =
-                                                                    "Tempel gagal: " +
-                                                                        e.message
-                                                            }
-                                                        }
-                                                    }.start()
-                                                }, label = {
-                                                    Text("Tempel di sini") })
-                                                Spacer(Modifier.height(6.dp))
-                                            }
-                                        }
-                                        FloatingActionButton(onClick = {
-                                            fabMenu = !fabMenu }) {
-                                            Text("+", style = MaterialTheme
-                                                .typography.headlineMedium)
-                                        }
-                                    }
                                 }
                                 if (detailTab == 0 && live.disks.isNotEmpty()) {
                                     Spacer(Modifier.height(12.dp))
