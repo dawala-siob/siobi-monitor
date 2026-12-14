@@ -503,6 +503,16 @@ object SftpClient {
             quote(b + "/"))
     }
 
+    fun openShell(context: Context, server: ServerConfig): SshShell {
+        val ch = session(context, server)
+            .openChannel("shell") as com.jcraft.jsch.ChannelShell
+        ch.setPtyType("xterm-256color", 100, 40, 800, 600)
+        val input = ch.inputStream
+        val output = ch.outputStream
+        ch.connect(8000)
+        return SshShell(ch, input, output)
+    }
+
     fun readTail(context: Context, server: ServerConfig,
         path: String): String {
         val clean = guard(path)
@@ -523,5 +533,24 @@ object SftpClient {
         } finally {
             channel.disconnect()
         }
+    }
+}
+
+class SshShell(
+    private val channel: com.jcraft.jsch.ChannelShell,
+    val input: java.io.InputStream,
+    private val output: java.io.OutputStream
+) {
+    @Volatile var open = true
+        private set
+
+    fun send(text: String) {
+        output.write(text.toByteArray(Charsets.UTF_8))
+        output.flush()
+    }
+
+    fun close() {
+        open = false
+        runCatching { channel.disconnect() }
     }
 }

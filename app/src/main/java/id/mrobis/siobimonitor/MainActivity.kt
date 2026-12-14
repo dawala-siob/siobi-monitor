@@ -19,6 +19,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
@@ -1086,6 +1087,12 @@ class MainActivity : ComponentActivity() {
         var propsFor by remember { mutableStateOf<List<String>?>(null) }
         var gridMode by remember { mutableStateOf(false) }
         var deleteConfirmName by remember { mutableStateOf("") }
+        var termShell by remember { mutableStateOf<SshShell?>(null) }
+        var termOut by remember { mutableStateOf("") }
+        var termInput by remember { mutableStateOf("") }
+        var termConfirm by remember { mutableStateOf(false) }
+        var termHistory by remember { mutableStateOf(listOf<String>()) }
+        var termHistIdx by remember { mutableStateOf(-1) }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
             onResult: (String) -> Unit = { actionOutput = it }) {
@@ -1412,6 +1419,197 @@ class MainActivity : ComponentActivity() {
                                                         androidx.compose
                                                             .foundation
                                                             .rememberScrollState()))
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.height(20.dp))
+                                Text("Terminal SSH",
+                                    style = MaterialTheme.typography
+                                        .titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text("Sesi shell penuh seperti Termius. " +
+                                    "Hanya alamat Tailscale/privat, " +
+                                    "kunci SSH HP, tercatat di Catatan " +
+                                    "aktivitas.",
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant)
+                                if (termConfirm) {
+                                    AlertDialog(
+                                        onDismissRequest = {
+                                            termConfirm = false },
+                                        title = {
+                                            Text("Buka terminal " +
+                                                server.name + "?") },
+                                        text = {
+                                            Text("Perintah bebas sebagai " +
+                                                server.user + ". HP ini " +
+                                                "menjadi kunci penuh ke " +
+                                                "server selama sesi " +
+                                                "terbuka.") },
+                                        confirmButton = {
+                                            Button(onClick = {
+                                                termConfirm = false
+                                                termOut = "Menyambung…\n"
+                                                Thread {
+                                                    try {
+                                                        val shell =
+                                                            SftpClient
+                                                                .openShell(
+                                                                    this@MainActivity,
+                                                                    server)
+                                                        mainHandler.post {
+                                                            termShell = shell
+                                                        }
+                                                        sendAudit(
+                                                            server.name,
+                                                            "terminal",
+                                                            "sesi dibuka",
+                                                            true)
+                                                        val buf =
+                                                            ByteArray(4096)
+                                                        while (shell.open) {
+                                                            val n = shell
+                                                                .input
+                                                                .read(buf)
+                                                            if (n < 0) {
+                                                                break
+                                                            }
+                                                            val text = String(
+                                                                buf, 0, n,
+                                                                Charsets.UTF_8)
+                                                                .replace(
+                                                                    Regex(
+                                                                        "\u001B\\[[0-9;?]*[A-Za-z]"),
+                                                                    "")
+                                                                .replace(
+                                                                    "\r", "")
+                                                            mainHandler.post {
+                                                                termOut = (
+                                                                    termOut +
+                                                                        text)
+                                                                    .takeLast(
+                                                                        30000)
+                                                            }
+                                                        }
+                                                    } catch (
+                                                        e: Exception) {
+                                                        mainHandler.post {
+                                                            termOut +=
+                                                                "\nGagal: " +
+                                                                    e.message
+                                                        }
+                                                    }
+                                                }.start()
+                                            }) { Text("Buka terminal") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = {
+                                                termConfirm = false }) {
+                                                Text("Batal") }
+                                        })
+                                }
+                                if (termShell == null) {
+                                    Button(onClick = {
+                                        termConfirm = true }) {
+                                        Text("Buka terminal SSH")
+                                    }
+                                } else {
+                                    Surface(shape =
+                                        RoundedCornerShape(12.dp),
+                                        color = Color(0xFF101418),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(320.dp)) {
+                                        Text(termOut.ifEmpty { "…" },
+                                            style = MaterialTheme
+                                                .typography.bodySmall
+                                                .copy(fontFamily =
+                                                    androidx.compose.ui
+                                                        .text.font
+                                                        .FontFamily
+                                                        .Monospace),
+                                            color = Color(0xFFE6EDF3),
+                                            modifier = Modifier
+                                                .padding(12.dp)
+                                                .verticalScroll(
+                                                    androidx.compose
+                                                        .foundation
+                                                        .rememberScrollState()))
+                                    }
+                                    Row(horizontalArrangement =
+                                        Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .horizontalScroll(
+                                                androidx.compose.foundation
+                                                    .rememberScrollState())) {
+                                        listOf("Ctrl+C" to "\u0003",
+                                            "Tab" to "\t",
+                                            "Esc" to "\u001B",
+                                            "↑" to "\u001B[A",
+                                            "↓" to "\u001B[B",
+                                            "Ctrl+L" to "\u000C")
+                                            .forEach { (label, seq) ->
+                                                AssistChip(onClick = {
+                                                    Thread {
+                                                        runCatching {
+                                                            termShell?.send(
+                                                                seq)
+                                                        }
+                                                    }.start()
+                                                }, label = { Text(label) })
+                                            }
+                                        AssistChip(onClick = {
+                                            termShell?.close()
+                                            termShell = null
+                                            sendAudit(server.name,
+                                                "terminal", "sesi ditutup",
+                                                true)
+                                        }, label = { Text("Putuskan") })
+                                    }
+                                    Row(verticalAlignment =
+                                        Alignment.CenterVertically) {
+                                        OutlinedTextField(termInput,
+                                            { termInput = it },
+                                            placeholder = {
+                                                Text("Ketik perintah") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f))
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(onClick = {
+                                            val cmd = termInput
+                                            if (cmd.isNotBlank()) {
+                                                termHistory =
+                                                    termHistory + cmd
+                                                termHistIdx = -1
+                                            }
+                                            termInput = ""
+                                            Thread {
+                                                runCatching {
+                                                    termShell?.send(
+                                                        cmd + "\n")
+                                                }
+                                            }.start()
+                                        }) { Text("Kirim") }
+                                    }
+                                    if (termHistory.isNotEmpty()) {
+                                        Row(horizontalArrangement =
+                                            Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .horizontalScroll(
+                                                    androidx.compose
+                                                        .foundation
+                                                        .rememberScrollState())) {
+                                            termHistory.takeLast(8)
+                                                .reversed()
+                                                .forEach { cmd ->
+                                                    AssistChip(onClick = {
+                                                        termInput = cmd
+                                                    }, label = {
+                                                        Text(cmd) })
+                                                }
                                         }
                                     }
                                 }
