@@ -1063,6 +1063,8 @@ class MainActivity : ComponentActivity() {
         var actionOutput by remember { mutableStateOf<String?>(null) }
         var detailTab by remember { mutableStateOf(0) }
         var confirmRestart by remember { mutableStateOf<String?>(null) }
+                                var fabMenu by remember { mutableStateOf(false) }
+                                var newFolder by remember { mutableStateOf(false) }
         var filePath by remember { mutableStateOf("/var/log") }
         var fileList by remember { mutableStateOf<List<String>>(emptyList()) }
         fun runRelay(kind: String, target: String,
@@ -1198,8 +1200,7 @@ class MainActivity : ComponentActivity() {
                                             .putLong(server.id, until)
                                             .apply()
                                         mutedUntil = until
-                                    }.let { if (sortAsc) it
-                                        else it.reversed() }) { Text("🔕 $label") }
+                                    }) { Text("🔕 $label") }
                                 }
                             }
                             Text("Maintenance: bisu alert server ini",
@@ -1401,8 +1402,6 @@ class MainActivity : ComponentActivity() {
                                     mutableStateOf("") }
                                 var fileSort by remember {
                                     mutableStateOf("Nama") }
-                                var newFolder by remember {
-                                    mutableStateOf(false) }
                                 var newFolderName by remember {
                                     mutableStateOf("") }
                                 var menuFor by remember {
@@ -1417,19 +1416,12 @@ class MainActivity : ComponentActivity() {
                                     mutableStateOf(false) }
                                 var sortAsc by remember {
                                     mutableStateOf(true) }
-                                var fabMenu by remember {
-                                    mutableStateOf(false) }
                                 var chmodFor by remember {
                                     mutableStateOf<List<String>?>(null) }
                                 var chmodText by remember {
                                     mutableStateOf("0644") }
                                 var editMode by remember {
                                     mutableStateOf(false) }
-                                BackHandler(enabled = detailTab == 2 &&
-                                    filePath.count { it == '/' } > 1) {
-                                    openDir(filePath
-                                        .substringBeforeLast('/'))
-                                }
                                 fun openDir(path: String) {
                                     filePath = path
                                     actionOutput = "Memuat…"
@@ -2032,6 +2024,8 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme
                                             .onSurfaceVariant)
                                 }
+                                val shownSorted = if (sortAsc) shown
+                                    else shown.reversed()
                                 AnimatedContent(targetState = filePath,
                                     transitionSpec = {
                                         (fadeIn() + slideInHorizontally {
@@ -2104,7 +2098,7 @@ class MainActivity : ComponentActivity() {
                                                 Text(listOf(sizeText,
                                                     dateText, perm)
                                                     .filter { it.isNotEmpty() }
-                                                    .joinToString(" · ")),
+                                                    .joinToString(" · "),
                                                     style = MaterialTheme
                                                         .typography.bodySmall,
                                                     color = MaterialTheme
@@ -2127,7 +2121,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 }
                                 }
-                                Row(Modifier.fillMaxWidth(),
+                                if (detailTab == 2) Row(Modifier.fillMaxWidth(),
                                     horizontalArrangement =
                                         Arrangement.End) {
                                     Column(horizontalAlignment =
