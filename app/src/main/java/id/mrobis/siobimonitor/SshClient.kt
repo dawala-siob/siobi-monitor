@@ -610,3 +610,76 @@ fun ansiSpans(text: String): List<Pair<String, Int>> {
     flush()
     return out
 }
+
+/** Penangkap keyboard terminal ala Termius: commit langsung ke SSH. */
+class TerminalInputView(context: android.content.Context) :
+    android.view.View(context) {
+    var onText: ((String) -> Unit)? = null
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun onCheckIsTextEditor(): Boolean = true
+
+    override fun onCreateInputConnection(
+        outAttrs: android.view.inputmethod.EditorInfo
+    ): android.view.inputmethod.InputConnection {
+        outAttrs.inputType =
+            android.text.InputType.TYPE_NULL
+        outAttrs.imeOptions =
+            android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        return object : android.view.inputmethod.BaseInputConnection(
+            this, false) {
+            override fun commitText(
+                text: CharSequence?, newCursorPosition: Int
+            ): Boolean {
+                if (!text.isNullOrEmpty()) onText?.invoke(text.toString())
+                return true
+            }
+
+            override fun deleteSurroundingText(
+                beforeLength: Int, afterLength: Int
+            ): Boolean {
+                repeat(beforeLength.coerceAtLeast(1)) {
+                    onText?.invoke("\u007F")
+                }
+                return true
+            }
+
+            override fun sendKeyEvent(
+                event: android.view.KeyEvent
+            ): Boolean {
+                if (event.action ==
+                    android.view.KeyEvent.ACTION_DOWN) {
+                    when (event.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DEL ->
+                            onText?.invoke("\u007F")
+                        android.view.KeyEvent.KEYCODE_ENTER ->
+                            onText?.invoke("\n")
+                        android.view.KeyEvent.KEYCODE_TAB ->
+                            onText?.invoke("\t")
+                        else -> {
+                            val ch = event.unicodeChar
+                            if (ch != 0) {
+                                onText?.invoke(ch.toChar().toString())
+                            }
+                        }
+                    }
+                }
+                return true
+            }
+        }
+    }
+
+    fun showKeyboard() {
+        requestFocus()
+        val imm = context.getSystemService(
+            android.content.Context.INPUT_METHOD_SERVICE)
+            as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(this,
+            android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+}

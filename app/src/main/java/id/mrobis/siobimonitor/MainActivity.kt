@@ -1571,98 +1571,28 @@ class MainActivity : ComponentActivity() {
                                         }) { Text("Putuskan") }
                                     }
                                     Box(Modifier.weight(1f)) {
-                                    androidx.compose.foundation.text
-                                        .BasicTextField(termKeys,
-                                            { new ->
-                                                val old = termKeys
-                                                Thread {
-                                                    runCatching {
-                                                        when {
-                                                            new.length >
-                                                                old.length ->
+                                    var termView by remember {
+                                        mutableStateOf<TerminalInputView?>(
+                                            null) }
+                                    androidx.compose.ui.viewinterop
+                                        .AndroidView(
+                                            factory = { ctx ->
+                                                TerminalInputView(ctx).also {
+                                                    it.onText = { text ->
+                                                        Thread {
+                                                            runCatching {
                                                                 termShell
                                                                     ?.send(
-                                                                        new.substring(
-                                                                            old.length))
-                                                            new.length <
-                                                                old.length ->
-                                                                termShell
-                                                                    ?.send(
-                                                                        "\u007F")
-                                                        }
-                                                    }
-                                                }.start()
-                                                termKeys = new
-                                            },
-                                            keyboardOptions =
-                                                androidx.compose.foundation
-                                                    .text.KeyboardOptions(
-                                                        autoCorrectEnabled =
-                                                            false,
-                                                        keyboardType =
-                                                            androidx.compose.ui
-                                                                .text.input
-                                                                .KeyboardType
-                                                                .Ascii,
-                                                        imeAction =
-                                                            androidx.compose.ui
-                                                                .text.input
-                                                                .ImeAction.None),
-                                            modifier = Modifier
-                                                .size(1.dp)
-                                                .focusRequester(termFocus)
-                                                .onPreviewKeyEvent { ev ->
-                                                    if (ev.type ==
-                                                        androidx.compose.ui
-                                                            .input.key
-                                                            .KeyEventType
-                                                            .KeyDown) {
-                                                        val seq = when (
-                                                            ev.key) {
-                                                            androidx.compose
-                                                                .ui.input
-                                                                .key.Key
-                                                                .Backspace ->
-                                                                "\u007F"
-                                                            androidx.compose
-                                                                .ui.input
-                                                                .key.Key
-                                                                .Enter ->
-                                                                "\n"
-                                                            androidx.compose
-                                                                .ui.input
-                                                                .key.Key
-                                                                .Tab ->
-                                                                "\t"
-                                                            else -> null
-                                                        }
-                                                        if (seq != null) {
-                                                            Thread {
-                                                                runCatching {
-                                                                    termShell
-                                                                        ?.send(
-                                                                            seq)
-                                                                }
-                                                            }.start()
-                                                            if (seq ==
-                                                                "\u007F" &&
-                                                                termKeys
-                                                                    .isNotEmpty()) {
-                                                                termKeys =
-                                                                    termKeys
-                                                                        .dropLast(
-                                                                            1)
+                                                                        text)
                                                             }
-                                                            true
-                                                        } else false
-                                                    } else false
-                                                },
-                                            textStyle = androidx.compose.ui
-                                                .text.TextStyle(
-                                                    color = Color
-                                                        .Transparent))
+                                                        }.start()
+                                                    }
+                                                    termView = it
+                                                }
+                                            },
+                                            modifier = Modifier.size(1.dp))
                                     Surface(onClick = {
-                                        termFocus.requestFocus()
+                                        termView?.showKeyboard()
                                     }, shape =
                                         RoundedCornerShape(12.dp),
                                         color = Color(0xFF101418),
