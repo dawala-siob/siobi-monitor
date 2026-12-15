@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "id.mrobis.siobimonitor"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "id.mrobis.siobimonitor"
