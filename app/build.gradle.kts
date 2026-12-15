@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "id.mrobis.siobimonitor"
-    compileSdk = 36
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "id.mrobis.siobimonitor"
@@ -64,10 +64,17 @@ dependencies {
     implementation("com.github.mwiede:jsch:2.28.9")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Emulator terminal teruji ConnectBot (Apache-2.0, libvterm).
-    implementation("org.connectbot:termlib:0.0.10")
+    implementation("org.connectbot:termlib:0.0.10") {
+        exclude(group = "androidx.appcompat")
+        exclude(group = "com.google.android.material")
+    }
+    constraints {
+        implementation("androidx.core:core-ktx:1.13.1")
+        implementation("androidx.core:core:1.13.1")
+    }
 
     // Material 3 (Expressive) dengan Jetpack Compose.
-    val composeBom = platform("androidx.compose:compose-bom:2025.06.01")
+    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
