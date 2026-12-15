@@ -67,6 +67,7 @@ dependencies {
     implementation("org.connectbot:termlib:0.0.10") {
         exclude(group = "androidx.appcompat")
         exclude(group = "com.google.android.material")
+        exclude(group = "androidx.compose", module = "compose-bom")
     }
     constraints {
         implementation("androidx.core:core-ktx:1.13.1")
@@ -83,4 +84,39 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
 
     testImplementation("junit:junit:4.13.2")
+}
+
+configurations.all {
+    resolutionStrategy {
+        force("androidx.compose.ui:ui:1.7.6")
+        force("androidx.compose.ui:ui-android:1.7.6")
+        force("androidx.compose.ui:ui-graphics:1.7.6")
+        force("androidx.compose.ui:ui-graphics-android:1.7.6")
+        force("androidx.compose.ui:ui-text:1.7.6")
+        force("androidx.compose.ui:ui-text-android:1.7.6")
+        force("androidx.compose.ui:ui-unit:1.7.6")
+        force("androidx.compose.ui:ui-unit-android:1.7.6")
+        force("androidx.compose.ui:ui-geometry:1.7.6")
+        force("androidx.compose.ui:ui-geometry-android:1.7.6")
+        force("androidx.compose.ui:ui-util:1.7.6")
+        force("androidx.compose.ui:ui-util-android:1.7.6")
+        force("androidx.compose.ui:ui-tooling-preview:1.7.6")
+        force("androidx.compose.ui:ui-tooling-preview-android:1.7.6")
+        force("androidx.compose.foundation:foundation:1.7.6")
+        force("androidx.compose.foundation:foundation-android:1.7.6")
+        force("androidx.compose.foundation:foundation-layout:1.7.6")
+        force("androidx.compose.foundation:foundation-layout-android:1.7.6")
+        force("androidx.compose.animation:animation:1.7.6")
+        force("androidx.compose.animation:animation-android:1.7.6")
+        force("androidx.compose.animation:animation-core:1.7.6")
+        force("androidx.compose.animation:animation-core-android:1.7.6")
+        force("androidx.compose.runtime:runtime:1.7.6")
+        force("androidx.compose.runtime:runtime-android:1.7.6")
+        force("androidx.compose.runtime:runtime-saveable:1.7.6")
+        force("androidx.compose.runtime:runtime-saveable-android:1.7.6")
+        force("androidx.compose.material3:material3:1.3.1")
+        force("androidx.compose.material3:material3-android:1.3.1")
+        force("androidx.core:core:1.13.1")
+        force("androidx.core:core-ktx:1.13.1")
+    }
 }
