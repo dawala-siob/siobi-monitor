@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "id.mrobis.siobimonitor"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "id.mrobis.siobimonitor"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 59
         versionName = "2.28.0"
     }
