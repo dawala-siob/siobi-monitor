@@ -1093,6 +1093,8 @@ class MainActivity : ComponentActivity() {
         var gridMode by remember { mutableStateOf(false) }
         var deleteConfirmName by remember { mutableStateOf("") }
         var termShell by remember { mutableStateOf<SshShell?>(null) }
+        var termEmulator by remember {
+            mutableStateOf<org.connectbot.terminal.TerminalEmulator?>(null) }
         var termOut by remember { mutableStateOf("") }
         var termInput by remember { mutableStateOf("") }
         var termConfirm by remember { mutableStateOf(false) }
@@ -1473,8 +1475,33 @@ class MainActivity : ComponentActivity() {
                                                                 .openShell(
                                                                     this@MainActivity,
                                                                     server)
+                                                        val emulator =
+                                                            org.connectbot
+                                                                .terminal
+                                                                .TerminalEmulatorFactory
+                                                                .create(
+                                                                    initialRows = 40,
+                                                                    initialCols = 100,
+                                                                    defaultForeground =
+                                                                        Color(
+                                                                            0xFFE6EDF3),
+                                                                    defaultBackground =
+                                                                        Color(
+                                                                            0xFF0B0F14),
+                                                                    onKeyboardInput = { data ->
+                                                                        Thread {
+                                                                            runCatching {
+                                                                                shell.send(
+                                                                                    String(
+                                                                                        data,
+                                                                                        Charsets.UTF_8))
+                                                                            }
+                                                                        }.start()
+                                                                    })
                                                         mainHandler.post {
                                                             termShell = shell
+                                                            termEmulator =
+                                                                emulator
                                                         }
                                                         sendAudit(
                                                             server.name,
@@ -1490,6 +1517,9 @@ class MainActivity : ComponentActivity() {
                                                             if (n < 0) {
                                                                 break
                                                             }
+                                                            emulator
+                                                                .writeInput(
+                                                                    buf, 0, n)
                                                             val text = String(
                                                                 buf, 0, n,
                                                                 Charsets.UTF_8)
@@ -1571,72 +1601,18 @@ class MainActivity : ComponentActivity() {
                                         }) { Text("Putuskan") }
                                     }
                                     Box(Modifier.weight(1f)) {
-                                    var termView by remember {
-                                        mutableStateOf<TerminalInputView?>(
-                                            null) }
-                                    androidx.compose.ui.viewinterop
-                                        .AndroidView(
-                                            factory = { ctx ->
-                                                TerminalInputView(ctx).also {
-                                                    it.onText = { text ->
-                                                        Thread {
-                                                            runCatching {
-                                                                termShell
-                                                                    ?.send(
-                                                                        text)
-                                                            }
-                                                        }.start()
-                                                    }
-                                                    termView = it
-                                                }
-                                            },
-                                            modifier = Modifier.size(1.dp))
-                                    Surface(onClick = {
-                                        termView?.showKeyboard()
-                                    }, shape =
-                                        RoundedCornerShape(12.dp),
-                                        color = Color(0xFF101418),
-                                        modifier = Modifier
-                                            .fillMaxSize()) {
-                                        Text(androidx.compose.ui.text
-                                            .buildAnnotatedString {
-                                                val shown = if (
-                                                    termSearch.isBlank())
-                                                    termOut else termOut
-                                                    .lines().filter {
-                                                        it.contains(
-                                                            termSearch,
-                                                            true) }
-                                                    .joinToString("\n")
-                                                ansiSpans(shown.ifEmpty {
-                                                    "…" }).forEach {
-                                                        (chunk, col) ->
-                                                    pushStyle(
-                                                        androidx.compose.ui
-                                                            .text.SpanStyle(
-                                                                color = Color(
-                                                                    col)))
-                                                    append(chunk)
-                                                    pop()
-                                                }
-                                            },
-                                            style = MaterialTheme
-                                                .typography.bodySmall
-                                                .copy(fontSize = 11.sp,
-                                                    lineHeight = 14.sp,
-                                                    fontFamily =
-                                                    androidx.compose.ui
-                                                        .text.font
-                                                        .FontFamily
-                                                        .Monospace),
-                                            color = Color(0xFFE6EDF3),
-                                            modifier = Modifier
-                                                .padding(12.dp)
-                                                .verticalScroll(
-                                                    androidx.compose
-                                                        .foundation
-                                                        .rememberScrollState()))
-                                    }
+                                        termEmulator?.let { emulator ->
+                                            org.connectbot.terminal.Terminal(
+                                                terminalEmulator = emulator,
+                                                modifier = Modifier
+                                                    .fillMaxSize(),
+                                                backgroundColor = Color(
+                                                    0xFF0B0F14),
+                                                foregroundColor = Color(
+                                                    0xFFE6EDF3),
+                                                keyboardEnabled = true,
+                                                showSoftKeyboard = true)
+                                        }
                                     }
                                     Row(verticalAlignment =
                                         Alignment.CenterVertically) {

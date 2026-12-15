@@ -12,8 +12,8 @@ android {
         applicationId = "id.mrobis.siobimonitor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 58
-        versionName = "2.27.3"
+        versionCode = 59
+        versionName = "2.28.0"
     }
 
     signingConfigs {
@@ -63,6 +63,8 @@ dependencies {
     // Klien SSH murni Java untuk membaca metrik server lewat Tailscale.
     implementation("com.github.mwiede:jsch:2.28.9")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Emulator terminal teruji ConnectBot (Apache-2.0, libvterm).
+    implementation("org.connectbot:termlib:0.4.0")
 
     // Material 3 (Expressive) dengan Jetpack Compose.
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
