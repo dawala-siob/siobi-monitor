@@ -87,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -1492,6 +1493,10 @@ class MainActivity : ComponentActivity() {
                                                                 Charsets.UTF_8)
                                                                 .replace(
                                                                     Regex(
+                                                                        "\u001B\\][^\u0007\u001B]*(\u0007|\u001B\\\\)"),
+                                                                    "")
+                                                                .replace(
+                                                                    Regex(
                                                                         "\u001B\\[[0-9;?]*[A-Za-km-z]"),
                                                                     "")
                                                                 .replace(
@@ -1587,9 +1592,69 @@ class MainActivity : ComponentActivity() {
                                                 }.start()
                                                 termKeys = new
                                             },
+                                            keyboardOptions =
+                                                androidx.compose.foundation
+                                                    .text.KeyboardOptions(
+                                                        autoCorrectEnabled =
+                                                            false,
+                                                        keyboardType =
+                                                            androidx.compose.ui
+                                                                .text.input
+                                                                .KeyboardType
+                                                                .Ascii,
+                                                        imeAction =
+                                                            androidx.compose.ui
+                                                                .text.input
+                                                                .ImeAction.None),
                                             modifier = Modifier
                                                 .size(1.dp)
-                                                .focusRequester(termFocus),
+                                                .focusRequester(termFocus)
+                                                .onPreviewKeyEvent { ev ->
+                                                    if (ev.type ==
+                                                        androidx.compose.ui
+                                                            .input.key
+                                                            .KeyEventType
+                                                            .KeyDown) {
+                                                        val seq = when (
+                                                            ev.key) {
+                                                            androidx.compose
+                                                                .ui.input
+                                                                .key.Key
+                                                                .Backspace ->
+                                                                "\u007F"
+                                                            androidx.compose
+                                                                .ui.input
+                                                                .key.Key
+                                                                .Enter ->
+                                                                "\n"
+                                                            androidx.compose
+                                                                .ui.input
+                                                                .key.Key
+                                                                .Tab ->
+                                                                "\t"
+                                                            else -> null
+                                                        }
+                                                        if (seq != null) {
+                                                            Thread {
+                                                                runCatching {
+                                                                    termShell
+                                                                        ?.send(
+                                                                            seq)
+                                                                }
+                                                            }.start()
+                                                            if (seq ==
+                                                                "\u007F" &&
+                                                                termKeys
+                                                                    .isNotEmpty()) {
+                                                                termKeys =
+                                                                    termKeys
+                                                                        .dropLast(
+                                                                            1)
+                                                            }
+                                                            true
+                                                        } else false
+                                                    } else false
+                                                },
                                             textStyle = androidx.compose.ui
                                                 .text.TextStyle(
                                                     color = Color
