@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "id.mrobis.siobimonitor"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "id.mrobis.siobimonitor"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 59
         versionName = "2.28.0"
     }
@@ -67,7 +67,7 @@ dependencies {
     implementation("org.connectbot:termlib:0.4.0")
 
     // Material 3 (Expressive) dengan Jetpack Compose.
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2025.09.01")
     implementation(composeBom)
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
